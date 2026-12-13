@@ -192,7 +192,7 @@ const BASE: Record<string, Base> = {
     },
   },
   seconds: {
-    icon: 'scissors', kind: 'test', title: T('Which seconds to cut', 'Ce secunde tăiem'), about: T('The three best moments of the favourite as short cuts for Reels, TikTok and Shorts.', 'Cele mai bune trei momente ale favoritei, ca fragmente scurte pentru Reels, TikTok și Shorts.'),
+    icon: 'scissors', kind: 'test', title: T('Which seconds to cut', 'Ce secunde ținem'), about: T('The three best moments of the favourite as short cuts for Reels, TikTok and Shorts.', 'Cele mai bune trei momente ale favoritei, ca fragmente scurte pentru Reels, TikTok și Shorts.'),
     fits: cuttable, rank: sure, pick: CLEAR,
     make: x => {
       const { m, t, lang } = x, w = say(x), i = w.top[0], v = media(m, i), found = moments(w.r.heat[i], v.dur), from = found.map(({ at }) => (v.from ?? 0) + Math.round(Math.max(0, at - 1000) / 100) * 100)

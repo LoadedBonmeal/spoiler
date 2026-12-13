@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { hold, reason, VERDICT } from '../shared/brief.ts'
-import { count, leader, NAME, pct, sleeper, type Desk, type Market, type Snapshot } from '../shared/game.ts'
+import { hold, inText, reason, VERDICT } from '../shared/brief.ts'
+import { backing, count, leader, NAME, pct, sleeper, type Desk, type Market, type Snapshot } from '../shared/game.ts'
 import { AGES, TYPES } from '../shared/pulse.ts'
 import { CHANGE, WHY } from '../shared/tags.ts'
-import { Let, shares, toneOf, top, VotesLine, votesOf } from './admin/charts/pix.tsx'
+import { best, Let, toneOf, top, VotesLine, votesOf } from './admin/charts/pix.tsx'
 import { qualityLine, type Admin } from './desk.tsx'
 import './dossier.css'
 import { useI18n } from './i18n.ts'
@@ -13,8 +13,10 @@ import { partner } from './partners.ts'
 import { Brief, Ears, Kpis, Makers, Spreaders } from './stats.tsx'
 import { Moments, Reach, Stamp, viewsOf } from './views.tsx'
 
-/** The winner, or the option in front as the panel says it. */
-const first = (m: Market) => (m.status === 'resolved' ? leader(m) : m.outcomes[top(m)])
+/** Each option's share of all votes in %, the same numbers as on the screens. */
+const votes = (m: Market) => m.outcomes.map(o => pct(backing(m, o)))
+/** The winner, or the option with the most votes. */
+const first = (m: Market) => (m.status === 'resolved' ? leader(m) : m.outcomes[best(votes(m))])
 
 /** What the room's host takes to the meeting. Nothing here is worked out that the wall does not already show. */
 export function Dossier({ snap, m: now, arena, admin, bullets, idea, onClose }: { snap: Snapshot; m: Market; arena: string; admin: Admin | null; bullets: string[]; idea?: string; onClose: () => void }) {
@@ -25,7 +27,7 @@ export function Dossier({ snap, m: now, arena, admin, bullets, idea, onClose }: 
   const copy = () => {
     const lines = snap.markets.filter(m => m.history.length).map(m => {
       const top = first(m), q = m.question[lang], x = top.name[lang], at = m.kind === 'poster' ? null : m.pulse?.peak[m.outcomes.indexOf(top)] ?? null
-      return `${m.status === 'resolved' ? `${q} ${t('winner')}: ${x}.` : t('y_sum', { q, x, p: pct(shares(m)[m.outcomes.indexOf(top)]) })}${at === null ? '' : ` ${t('y_sumAt', { s: num2(at, 1) })}`} ${votesOf(m, i18n)}.`
+      return `${m.status === 'resolved' ? `${q} ${t('winner')}: ${x}.` : t('y_sum', { q, x, p: votes(m)[m.outcomes.indexOf(top)] })}${at === null ? '' : ` ${t('y_sumAt', { s: num2(at, 1) })}`} ${votesOf(m, i18n)}.`
     })
     Promise.resolve().then(() => navigator.clipboard.writeText([...lines, `${location.origin}/${arena}`].join('\n'))).then(() => setCopied(t('y_copied')), () => setCopied(t('failed'))).then(() => setTimeout(setCopied, 2000, ''))
   }
@@ -59,7 +61,7 @@ export function Dossier({ snap, m: now, arena, admin, bullets, idea, onClose }: 
                 <tr key={m.id}>
                   <td>{m.question[lang]}<small>{t(m.status === 'resolved' ? 'winner' : 'leads')}{m.firsts.length > 0 && `. ${t('firsts')}: ${m.firsts.map(f => `${f.handle} ${pct(f.p)}%`).join(', ')}`}{hot && hot !== top && `. ${t('sleeper')}: ${hot.name[lang]}`}</small><VotesLine m={m} /></td>
                   <td><Let l={toneOf(m, at)} /> {top.name[lang]}</td>
-                  <td>{pct(shares(m)[at])}%</td><td>{pct(top.p)}%</td>
+                  <td>{votes(m)[at]}%</td><td>{pct(top.p)}%</td>
                   <td>{v && <>{v.o !== null && <Let l={toneOf(m, v.o)} size={20} />} {VERDICT[v.v][lang]}</>}</td>
                 </tr>
               )
@@ -86,18 +88,19 @@ export function Dossier({ snap, m: now, arena, admin, bullets, idea, onClose }: 
 
 /** One question: the decision, the shares it rests on, what the piece does to people, and who they are. */
 function Sheet({ m, arena }: { m: Market; arena: string }) {
-  const { t, lang } = useI18n(), r = m.pulse!, views = viewsOf(m), o = r.verdict.o ?? r.headsT.indexOf(Math.max(...r.headsT))
+  const { t, lang } = useI18n(), r = m.pulse!, views = viewsOf(m), o = r.verdict.o ?? r.headsT.indexOf(Math.max(...r.headsT)), p = votes(m), ahead = best(p), real = top(m)      // real: in front among the votes that count
+  const word = (i: number) => (toneOf(m, i) === 'N' ? t('c_neitherWord') : inText(m.outcomes[i], lang))
   const list = (tags: [number, number][], names: { en: string; ro: string }[]) => tags.map(([i, p]) => `${names[i][lang]} ${p}%`).join(', ')
   const row = (title: string, text: ReactNode) => text && <p><b>{title}</b> {text}</p>
   return (
     <section className="d-sheet">
       <h2>{m.question[lang]}</h2>
       <div className="d-two d-top">
-        <div className="d-why"><Stamp m={m} size="page" />{m.status === 'open' && <p>{reason(m, lang)} {hold(m, lang)}</p>}</div>
+        <div className="d-why"><Stamp m={m} size="page" />{m.status === 'open' && <p>{p[real] < p[ahead] && `${t('c_twist', { x: word(ahead), y: word(real) })} `}{reason(m, lang)} {hold(m, lang)}</p>}</div>
         <table>
           <thead><tr><th /><th>{t('backingRow')}</th><th>{t('c_guess')}</th><th>{t('k_wants')}</th></tr></thead>
           <tbody>{m.outcomes.map((x, i) => (
-            <tr key={x.id}><td className="d-name"><Let l={toneOf(m, i)} size={18} /> {x.name[lang]}</td><td>{pct(shares(m)[i])}%</td><td>{pct(x.p)}%</td><td>{r.want[i] === null ? '' : `${r.want[i]}%`}</td></tr>
+            <tr key={x.id}><td className="d-name"><Let l={toneOf(m, i)} size={18} /> {x.name[lang]}</td><td>{p[i]}%</td><td>{pct(x.p)}%</td><td>{r.want[i] === null ? '' : `${r.want[i]}%`}</td></tr>
           ))}</tbody>
         </table>
       </div>

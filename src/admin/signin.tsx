@@ -9,7 +9,8 @@ import { api } from '../net.ts'
 import { LangToggle } from '../parts.tsx'
 import { useLight } from '../sky.tsx'
 import { brandOf } from './brands.ts'
-import { Mark } from './shell.tsx'
+import { Mark } from './bits.tsx'
+import './pages.css'
 
 export function SignIn({ arena, light, onIn }: { arena: string; light?: Market; onIn: (pin: string) => void }) {
   const { t } = useI18n(), box = useRef<HTMLDivElement>(null), field = useRef<HTMLInputElement>(null)
@@ -38,7 +39,7 @@ export function SignIn({ arena, light, onIn }: { arena: string; light?: Market; 
   const line = `in_line_${arena}` as Key, cells = Math.max(4, v.length)
   return (
     <div className="signin" style={{ '--brand': brandOf(arena).accent } as CSSProperties}>
-      <header className="in-top"><button type="button" className="sh-link" onClick={() => go('/')}><span aria-hidden="true">‹</span> {t('nav_home')}</button><LangToggle /></header>
+      <header className="in-top"><button type="button" onClick={() => go('/')}><span aria-hidden="true">‹</span> {t('nav_home')}</button><LangToggle /></header>
       <main className="in-main">
         <div className="in-logo"><Mark arena={arena} /></div>
         <h1>{t('in_title')}</h1>

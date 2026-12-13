@@ -6,7 +6,7 @@ import { useI18n } from './i18n.ts'
 import { beat, Decrypt, still } from './kit.tsx'
 import { store } from './net.ts'
 import { Block } from './parts.tsx'
-import { advice, demoOf } from './scenes.tsx'
+import { advice } from './scenes.tsx'
 import { Chains, Chart } from './stats.tsx'
 import { Moments, Stamp, viewsOf } from './views.tsx'
 import './night.css'
@@ -56,7 +56,7 @@ export function Night({ snap, at, size, quiet, onEnd }: { snap: Snapshot; at: nu
         <span className="night-end">
           <Stamp m={m} size={size} />
           {won && <span className="night-o display"><Block l={won.letter} /><Decrypt text={won.name[lang]} delay={350} /></span>}
-          <span className="night-why">{demoOf(s) ? `${t('y_inDemo')} ${advice(m, lang).why}` : advice(m, lang).why.replace(/^\p{L}/u, x => x.toUpperCase())}</span>
+          <span className="night-why">{advice(m, lang).why.replace(/^\p{L}/u, x => x.toUpperCase())}</span>
         </span>
       ) : (
         <>

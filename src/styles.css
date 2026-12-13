@@ -88,8 +88,6 @@ a { color: inherit; }
 .tag.ai { background: var(--go); color: var(--ink); }
 .count { display: inline-block; font-variant-numeric: tabular-nums; }
 .spin { display: block; image-rendering: pixelated; }
-/* The way from the big screen back to the panel */
-.w-out { display: grid; place-items: center; min-width: 48px; min-height: 48px; font: 400 48px/1 var(--display); transition: transform var(--d-tap) var(--e-out); } .w-out:active { transform: scale(.94); }
 /* Bot check, only if it has to ask */
 #human { position: fixed; inset: auto 0 calc(72px + env(safe-area-inset-bottom)); display: grid; justify-content: center; z-index: 80; }
 

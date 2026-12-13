@@ -76,7 +76,7 @@ const media = (v: unknown): Media => {
   return { src: m.src, id: text(m.id, 40), dur: whole(m.dur, 1000, 60_000) }
 }
 /** A picture of ours or a still of a video, by the names src/stage.ts knows. Anything else is left out. */
-const photo = (v: unknown) => (typeof v === 'string' && /^(real\/[a-z0-9-]{1,40}|yt:[\w-]{11}(:(\d|tall\d))?)$/.test(v) ? { photo: v } : {})
+const photo = (v: unknown) => (typeof v === 'string' && /^(real\/[a-z0-9-]{1,40}|yt:[\w-]{11}(:(\d|tall\d?))?)$/.test(v) ? { photo: v } : {})
 /** Rewards a host makes are theirs to hand over; the two the app delivers itself keep their kind.
  *  The top level needs a forecast that came true, so no reward may ask for it: rewards are for contribution only. */
 const reward = (v: unknown): Reward => {

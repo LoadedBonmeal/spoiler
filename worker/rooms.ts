@@ -48,7 +48,7 @@ const LINEUP: NewMarket = {
 const DUEL = (q: Text, about: Text, w: number[], yes: number[]): NewMarket => ({
   kind: 'duel', vertical: 'brand', question: q, context: about, criterion: x('sales lift in the test city', 'creșterea vânzărilor în orașul-test'),
   outcomes: [
-    { name: x('The Dare', 'Provocarea'), note: x('loud, fast, ends on a question', 'tare și rapid, se termină cu o întrebare'), media: code('ad-dare') },
+    { name: x('The Dare', 'Curajul'), note: x('loud, fast, ends on a question', 'tare și rapid, se termină cu o întrebare'), media: code('ad-dare') },
     { name: x('The Day Off', 'Ziua liberă'), note: x('calm, one long look at the sea', 'calm, o privire lungă spre mare'), media: code('ad-dayoff') },
   ],
   sim: { w, yes, peak: [3, 5, 0] },

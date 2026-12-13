@@ -1,0 +1,6 @@
+node_modules
+public/rec
+public/film*.wav
+public/short*.wav
+out
+.claude

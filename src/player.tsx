@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react'
 import { FILMS, lengthOf, SONGS } from '../shared/material.ts'
 import type { Letter, Market, Me, Outcome } from '../shared/game.ts'
-import { pictureOf, type Media, type Take } from '../shared/pulse.ts'
+import { PAY, pictureOf, type Media, type Take } from '../shared/pulse.ts'
 import { useI18n } from './i18n.ts'
 import { beat, Decrypt, onSize, Slab, still, Win } from './kit.tsx'
+import { buzz } from './native.tsx'
 import { Block, drawWord, faceOf, isReal, partsOf, Piece, wordOf } from './parts.tsx'
 import './player.css'
 import { COLOR, ring, setMood } from './sky.tsx'
@@ -62,18 +63,6 @@ export function wake(): AudioContext {
 }
 /** What is in the ear now, not what was handed to the loudspeaker: headphones without a wire are a fifth of a second late. */
 const ear = (c: AudioContext) => c.currentTime - (c.outputLatency || c.baseLatency || 0)
-
-let tick: HTMLLabelElement | null = null
-/** A short knock in the hand. iPhones have no vibrate(), but their switch control knocks when it flips. */
-function knock() {
-  if (navigator.vibrate) { navigator.vibrate(20); return }
-  if (!tick) {
-    tick = document.createElement('label')
-    const i = Object.assign(document.createElement('input'), { type: 'checkbox' })
-    i.setAttribute('switch', ''); tick.append(i); document.head.append(tick)
-  }
-  tick.click()
-}
 
 // ------------------------------------------------------------- the wave
 
@@ -158,8 +147,8 @@ function drawStrip(c: HTMLCanvasElement, wide: number, cuts: number[], s: Scene,
 
 type Run = 'load' | 'play' | 'pause' | 'ask' | 'late' | 'fail' | 'end'      // ask: the browser wants a tap before it makes sound. late: see tube.ts
 interface Spot { o: number; zone: number; x: number; y: number; born: number }
-/** before: what the fan has already heard, when they come back from the choice. A line-up is chosen right here, all else on the next screen. */
-interface Props { m: Market; me: Me; room: string; first?: string; before?: Take; onChoose: (take: () => Take) => void; onPick: (o: Outcome, take: () => Take, pic: HTMLElement) => void; onClose?: () => void }
+/** before: what the fan has already heard, when they come back from the choice. pic: the picture of the one they picked, if it is on the screen. */
+interface Props { m: Market; me: Me; room: string; first?: string; before?: Take; onPick: (o: Outcome, take: () => Take, pic: HTMLElement | null) => void; onClose?: () => void }
 
 /**
  * Draws its own window (the title is the option that plays, with pause and the x), so it stands directly inside
@@ -174,37 +163,37 @@ export function Credit({ media: { by, from = 0, dur } }: { media: Media }) {
   const { t } = useI18n()
   return <p className="pl-by"><span>{by ? t('y_credit', { x: by }) : 'YouTube'}</span><span>{clock(from)} – {clock(from + dur)}</span></p>
 }
-/** YouTube does not play it here: the way to where it does, and another try. */
-function Refused({ media, again }: { media: Media; again: () => void }) {
+/** YouTube does not play it here: the way to where it does, and another try. late: it may still come, so the way out shows itself only after a while. */
+function Refused({ media, late, again }: { media: Media; late?: boolean; again: () => void }) {
   const { t } = useI18n()
   return (
     <div className="pl-fail">
-      <p role="alert">{t('y_noTube')}</p>
+      {!late && <p role="alert">{t('y_noTube')}</p>}
       <a className="slab slab-ghost" target="_blank" rel="noopener" href={`https://www.youtube.com/watch?v=${media.id}&t=${Math.floor((media.from ?? 0) / 1000)}s`}><span>{t('y_openTube')}</span><i aria-hidden="true">↗</i></a>
       <Slab kind="ghost" arrow={false} onClick={again}>{t('retry')}</Slab>
     </div>
   )
 }
 
-function Deck({ m, me, room, first, before, onChoose, onClose }: Props) {
+function Deck({ m, me, room, first, before, onPick, onClose }: Props) {
   const { t, lang, num2 } = useI18n()
   const list = m.outcomes.filter(o => o.media), n = list.length, looks = list.map(o => lookOf(o.media!)), posters = m.kind === 'poster'
   const due = list.map(o => (posters ? 3000 : o.media!.dur)), mute = looks.map(l => l === 'poster' || l === 'image')
   // Everything that changes many times a second lives here and not in React. Positions and lengths are milliseconds.
   const [d] = useState(() => ({
     t0: performance.now() - (before?.ms ?? 0), i: Math.max(0, first ? list.findIndex(o => o.id === first) : [...me.code].reduce((a, c) => a + c.charCodeAt(0), 0) % n),
-    run: 'load' as Run, turn: 0, zero: 0, last: 0, wide: 0, band: 0, cols: 0, rows: 0, size: '', stuck: 0, drawn: 0, born: 0, struck: false, src: null as { node: AudioBufferSourceNode; gain: GainNode } | null, tube: null as Tube | null,
+    run: 'load' as Run, turn: 0, zero: 0, last: 0, wait: false, wide: 0, band: 0, cols: 0, rows: 0, size: '', stuck: 0, drawn: 0, born: 0, struck: false, src: null as { node: AudioBufferSourceNode; gain: GainNode } | null, tube: null as Tube | null,
     heard: list.map((_, i) => before?.heard[i] ?? 0), at: list.map(() => 0), shape: list.map(() => FLAT),
     hits: (posters ? [] : before?.taps ?? []).map(([o, v]): Hit => ({ o, v, born: 0 })), spots: (posters ? before?.taps ?? [] : []).map(([o, zone]): Spot => ({ o, zone, x: ((zone % 3) + 0.5) / 3, y: (Math.floor(zone / 3) + 0.5) / 4, born: 0 })), next: undefined as ReturnType<typeof setTimeout> | undefined, bad: [] as number[],      // bad: what YouTube would not play
   }))
-  const [view, setView] = useState({ i: d.i, run: 'load' as Run })
+  const [view, setView] = useState({ i: d.i, run: 'load' as Run, wait: false })
   const [full, setFull] = useState<number[]>(() => list.map(() => 0))         // eighths heard, 9 once it counts as heard
   const [said, setSaid] = useState<{ text: string; ms?: number } | null>(null)
   const box = useRef<HTMLDivElement>(null), tap = useRef<HTMLButtonElement>(null)
   const pic = useRef<HTMLCanvasElement>(null), front = useRef<HTMLCanvasElement>(null), strip = useRef<HTMLCanvasElement>(null), film = useRef<HTMLVideoElement>(null), hall = useRef<HTMLDivElement>(null)
-  const tubed = looks.includes('tube'), upright = list.map(o => !!o.media!.tall), tall = tubed && upright.includes(true), all = full.every(f => f === 9), done = full.every((f, i) => f === 9 || d.bad.includes(i))
+  const tubed = looks.includes('tube'), upright = list.map(o => !!o.media!.tall), all = full.every(f => f === 9), done = full.every((f, i) => f === 9 || d.bad.includes(i))
 
-  const show = useCallback((run: Run) => { d.run = run; setView({ i: d.i, run }) }, [d])
+  const show = useCallback((run: Run) => { d.run = run; d.wait = run === 'late'; setView({ i: d.i, run, wait: d.wait }) }, [d])
   /** The browser plays it, not our own loudspeaker. */
   const silent = (i: number) => looks[i] === 'video' || looks[i] === 'tube'
   const place = () => {
@@ -270,7 +259,7 @@ function Deck({ m, me, room, first, before, onChoose, onClose }: Props) {
       if (document.activeElement?.tagName === 'IFRAME') tap.current?.focus({ preventScroll: true })      // or the keys stay with YouTube
     } else if (s === 'rest' && d.run === 'play') { count(); d.at[d.i] = d.last; show('pause') }
     else if (s === 'end' && d.run === 'play') over()
-    else if ((s === 'ask' || s === 'late') && (d.run === 'load' || d.run === 'ask')) show(s)
+    else if ((s === 'ask' || s === 'late') && ['load', 'ask', 'late'].includes(d.run)) show(s)
     else if (s === 'fail') {
       clearTimeout(d.next); count()
       if (error === undefined) { d.tube?.end(); d.tube = null }
@@ -301,16 +290,16 @@ function Deck({ m, me, room, first, before, onChoose, onClose }: Props) {
 
   /** The style sheet says how large the picture is, this how many cells fit into it. One cell is a whole number of device pixels. */
   const fit = () => {
-    const b = box.current!, p = b.querySelector<HTMLElement>('.pl-pic')!, w = p.clientWidth, high = p.clientHeight, size = `${w} ${high} ${lang} ${b.clientWidth}`
+    const b = box.current!, p = b.querySelector<HTMLElement>('.pl-pic')!, w = p.clientWidth, high = p.clientHeight, video = looks[d.i] === 'tube', size = `${w} ${high} ${lang} ${b.clientWidth} ${video}`
     if (!w || !high) return false                                    // no size before the dialog opens
     if (d.size === size) return true
     d.size = size
     const dpr = Math.min(3, devicePixelRatio || 1), px = Math.max(1, Math.round((w * dpr) / 210))
-    d.wide = w; d.cols = Math.ceil((w * dpr) / px); d.rows = Math.ceil((high * dpr) / px)
+    d.wide = w; d.cols = Math.ceil((w * dpr) / px); d.rows = Math.ceil((Math.max(high, video ? w / 1.6 : 0) * dpr) / px)      // a low, wide frame is a slice of a picture that fills it, or its sides would stay black
     d.band = b.clientWidth - 2 * parseFloat(getComputedStyle(strip.current ?? b).marginLeft)
     const set = (c: HTMLCanvasElement | null, cols: number, rows: number, cell: number) => { if (c) { c.style.width = `${(cols * cell) / dpr}px`; c.style.height = `${(rows * cell) / dpr}px` } }
     const c = pic.current
-    if (c) { c.width = d.cols; c.height = d.rows; set(c, d.cols, d.rows, px) }
+    if (c) { c.width = d.cols; c.height = d.rows; set(c, d.cols, d.rows, px); c.style.marginTop = `${0.4 * Math.min(0, high - (d.rows * px) / dpr)}px` }
     if (posters) {
       const cell = Math.max(1, Math.floor(Math.min((w * dpr) / 120, ((high - 24) * dpr) / 180)))
       set(front.current, 120, 180, cell); p.style.setProperty('--w', `${(120 * cell) / dpr}px`); p.style.setProperty('--h', `${(180 * cell) / dpr}px`)
@@ -324,8 +313,8 @@ function Deck({ m, me, room, first, before, onChoose, onClose }: Props) {
     const x: Extra = { w: d.cols, h: d.rows, grow: calm ? 1 : (now - d.born) / 280, kick: calm ? 0 : Math.max(0, 1 - (now - tapped) / 260) }
     const s: Scene = { shape: d.shape[i], color, ms, dur: due[i], hits: d.hits.filter(h => h.o === i), now, calm }
     if (g && look === 'tube') {
-      const on = d.run === 'play', u = d.cols / d.wide, at = (v: number) => (v / due[i]) * d.cols, still = (lit: number) => drawStill(g, pictureOf(list[i])!, null, d.cols, d.rows, calm ? 0 : ms, lit, color, x.grow, x.kick)
-      still(on ? 0.1 : -0.2)
+      const on = d.run === 'play' && !d.wait, u = d.cols / d.wide, at = (v: number) => (v / due[i]) * d.cols, still = (lit: number) => drawStill(g, pictureOf(list[i])!, null, d.cols, d.rows, calm ? 0 : ms, lit, color, x.grow, x.kick)
+      still(on ? 0.1 : 0)
       // Nothing of the sound reaches us, so the light on it is the second that plays, and the bone columns are the fan's own.
       if (on && !calm && x.grow! >= 1) { g.save(); g.beginPath(); g.rect(at(ms) - 6 * u, 0, 12 * u, d.rows); g.clip(); still(1.4); g.restore() }
       g.fillStyle = BONE
@@ -351,6 +340,8 @@ function Deck({ m, me, room, first, before, onChoose, onClose }: Props) {
     const i = d.i, l = INDEX.indexOf(list[i].letter), part = mute[i] || silent(i) || still() ? 0.8 : loud(d.shape[i], d.last)
     setMood({ p: [0, 1, 2].map(k => +(k === l)), open: true, light: d.run === 'play' ? 0.5 + 0.5 * part : 0.4 })
   }
+  /** YouTube has the word but not our section yet: an advertisement may be running. Clock, marks and strip wait, and the fan is told. */
+  const waits = (now: number) => looks[d.i] === 'tube' && (d.run === 'late' || (now - d.born > 1200 && (d.run === 'load' || (d.run === 'play' && (d.tube?.at() ?? 0) < (list[d.i].media!.from ?? 0) - 700))))
   const step = (now: number) => {
     const fresh = now - d.born < 320 || d.hits.some(h => now - h.born < 700) || d.spots.some(s => now - s.born < 300)
     if (now - d.drawn < (fresh ? 30 : posters ? 80 : 45)) return
@@ -360,6 +351,8 @@ function Deck({ m, me, room, first, before, onChoose, onClose }: Props) {
     if (d.run === 'play' && held) { if (++d.stuck > 7) show('ask') } else d.stuck = 0
     if (d.run === 'ask' && !held && !silent(d.i)) show('play')
     count(); eighths()
+    const wait = waits(now)
+    if (wait !== d.wait) { d.wait = wait; setView(v => ({ ...v, wait })) }
     if (d.run === 'play' && !posters && d.last >= due[d.i] - 5) over()
     paint(now); light()
   }
@@ -379,6 +372,8 @@ function Deck({ m, me, room, first, before, onChoose, onClose }: Props) {
     }
   }, [])   // eslint-disable-line
 
+  // A button that went away while it had the focus (another try, a way out) leaves the keys with nobody.
+  useEffect(() => { if (document.activeElement?.matches('body, dialog')) tap.current?.focus({ preventScroll: true }) }, [view.run])
   useEffect(() => {
     const key = (e: globalThis.KeyboardEvent) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
@@ -395,7 +390,7 @@ function Deck({ m, me, room, first, before, onChoose, onClose }: Props) {
     const i = d.i
     if (d.run === 'ask' || d.run === 'pause') { wake(); return d.run === 'pause' || silent(i) ? go(i) : undefined }
     if (d.run === 'end') return all ? go(i) : undefined
-    if (d.run !== 'play') return
+    if (d.run !== 'play' || d.wait) return
     const letter = list[i].letter, now = performance.now()
     count()
     if (posters) {
@@ -412,7 +407,7 @@ function Deck({ m, me, room, first, before, onChoose, onClose }: Props) {
       if (d.hits.length > 12) { const of = list.map((_, k) => d.hits.filter(h => h.o === k).length), k = of.indexOf(Math.max(...of)); d.hits.splice(d.hits.findIndex(h => h.o === k), 1) }
       setSaid({ text: t(looks[i] === 'tube' ? 'y_marked' : 'p_marked', { x: num2(at / 1000, 1) }), ms: at })
     }
-    knock(); if (!still()) ring(letter, x, y)
+    buzz(); if (!still()) ring(letter, x, y)
     eighths(); paint(now)
   }
   // A mark counts when the finger lands. Everything else waits for the click: only a click may start sound on an iPhone.
@@ -425,20 +420,21 @@ function Deck({ m, me, room, first, before, onChoose, onClose }: Props) {
     return { ms: Math.round(performance.now() - d.t0), heard: [0, 1, 2].map(i => Math.round(d.heard[i] ?? 0)), taps }
   })
 
-  const now = list[view.i], look = looks[view.i], run = view.run, name = now.name[lang], runs = run === 'play' || run === 'load', video = look === 'tube', stuck = video && (run === 'fail' || run === 'late')
-  const hint = !video ? (run === 'end' && done ? t('f_now_choose') : said?.text ?? t(posters ? 'p_tapPoster' : 'p_tapHook'))
-    : (run === 'end' || stuck) && done ? t('f_now_choose') : stuck ? ' ' : run === 'ask' ? t('y_press') : run === 'pause' ? t('y_paused') : said?.text ?? t('y_tap')
+  const now = list[view.i], look = looks[view.i], { run, wait } = view, name = now.name[lang], runs = run === 'play' || run === 'load', video = look === 'tube', stuck = video && (run === 'fail' || run === 'late')
+  const hint = wait ? t('y_wait') : done && run !== 'play' && run !== 'load' ? t('y_pick') : run === 'fail' ? ' '
+    : !video ? said?.text ?? t(posters ? 'p_tapPoster' : 'p_tapHook') : run === 'ask' ? t('y_press') : run === 'pause' ? t('y_paused') : said?.text ?? t('y_tap')
   const line = look !== 'wave' && !posters && <canvas className="pl-strip" ref={strip} aria-hidden="true" />
+  const chosen = (o: Outcome) => onPick(o, take.current, o === list[d.i] ? box.current!.querySelector<HTMLElement>('.pl-pic') : null)
   return (
-    <Win className={`player kind-${m.kind} ${tubed ? 'has-tube' : ''} ${tall ? 'has-tall' : ''}`} onClose={onClose} closeLabel={t('close')}
+    <Win className={`player deck kind-${m.kind} ${tubed ? 'has-tube' : ''}`} onClose={onClose} closeLabel={t('close')}
       title={<><Block l={now.letter} size={40} /><Decrypt key={now.id} text={name} /></>}
       tag={!posters && !video && <button type="button" className="pl-pause" aria-label={t(runs ? 'p_pause' : 'p_play')} onClick={() => (d.run === 'play' ? pause() : d.run !== 'load' && go(d.i))}>
         <svg viewBox="0 0 8 8" aria-hidden="true"><path d={runs ? 'M1 0h2v8H1zM5 0h2v8H5z' : 'M1 0h2v1h1v1h1v1h1v2H5v1H4v1H3v1H1z'} /></svg>
       </button>}>
       <div className={`pl-stage run-${run} ${tubed && (!video || run === 'fail') ? 'no-tube' : upright[view.i] ? 'is-tall' : ''}`} ref={box} style={{ '--hue': COLOR[now.letter] } as CSSProperties}>
         {tubed && <>
-          {/* At rest and at the end YouTube puts titles and other videos into its player: then it makes room for our own still. Nothing ever lies on it. */}
-          <div className="pl-screen"><div className="pl-tube" ref={hall} />{video && (run === 'pause' || run === 'end') && <div className="pl-still" onClick={() => go(d.i)}><Piece m={m} o={now} room={room} of={1} /></div>}</div>
+          {/* Our own picture stands here until YouTube's player has loaded, and again at rest and at the end, when YouTube would show titles and other videos. The player is hidden then; nothing ever lies on it. */}
+          <div className="pl-screen"><div className="pl-tube" ref={hall} />{video && <div className="pl-still" onClick={() => d.run !== 'load' && go(d.i)}><Piece m={m} o={now} room={room} of={1} /></div>}</div>
           {video && <Credit media={now.media!} />}{line}
         </>}
         <div className="pl-pic">
@@ -447,32 +443,35 @@ function Deck({ m, me, room, first, before, onChoose, onClose }: Props) {
           {looks.includes('video') && <video playsInline preload="auto" hidden={look !== 'video'} ref={film} />}
           {(posters || look === 'wave') && <canvas key={look} className="pl-front" ref={front} {...(posters && { width: 240, height: 360 })} aria-hidden="true" />}
           {now.media!.src === 'code' && !now.media!.id.startsWith('real/') && <span className="pl-ai" role="img" aria-label={t('p_ai')}>AI</span>}
-          {run === 'load' && <span className="pl-load" aria-hidden="true"><i /><i /><i /></span>}
+          {(run === 'load' || wait) && <span className="pl-load" aria-hidden="true"><i /><i /><i /></span>}
           {video && run === 'ask' && <span className="pl-rise" aria-hidden="true"><i /><i /><i /></span>}
           {(run === 'pause' || (run === 'ask' && !video)) && <svg className="pl-go" viewBox="0 0 8 8" aria-hidden="true"><path d="M1 0h2v1h1v1h1v1h1v2H5v1H4v1H3v1H1z" /></svg>}
-          <button type="button" ref={tap} className="pl-tap" hidden={stuck} aria-label={run !== 'play' ? `${t('p_play')}: ${name}` : posters ? `${t('p_tapPoster')} ${name}` : t('p_mark')}
+          <button type="button" ref={tap} className="pl-tap" hidden={video && run === 'fail'} aria-label={run !== 'play' ? `${t('p_play')}: ${name}` : posters ? `${t('p_tapPoster')} ${name}` : t('p_mark')}
             onPointerDown={down} onKeyDown={typed} onKeyUp={e => { e.currentTarget.dataset.keys = ''; if (e.key === ' ') e.preventDefault() }}
             onClick={e => { if (!d.struck) press(...middle(e), 0); d.struck = false }} />
-          {stuck ? <Refused media={now.media!} again={() => go(d.i)} /> : run === 'fail' && <div className="pl-fail"><p role="alert">{t('p_noLoad')}</p><Slab kind="ghost" arrow={false} onClick={() => go(d.i)}>{t('retry')}</Slab></div>}
+          {stuck ? <Refused media={now.media!} late={run === 'late'} again={() => go(d.i)} /> : run === 'fail' && <div className="pl-fail"><p role="alert">{t('p_noLoad')}</p><Slab kind="ghost" arrow={false} onClick={() => go(d.i)}>{t('retry')}</Slab></div>}
         </div>
         {!tubed && line}
+        <p className={`pl-hint ${said ? 'is-said' : ''}`}><Decrypt key={`${hint}${said?.ms ?? d.spots.length}`} text={hint} /></p>
+        <span className="sr" role="status">{video || said ? hint : ''}</span>
       </div>
       <div className="pl-side">
-        <p className={`pl-hint ${said ? 'is-said' : ''}`}><Decrypt key={video ? `${hint}${said?.ms}` : said ? `${said.ms}${d.spots.length}` : 'ask'} text={hint} /></p>
-        <span className="sr" role="status">{video ? hint : said?.text}</span>
-        <div className={`pl-tabs ${all ? 'is-all' : ''}`} role="group" aria-label={m.question[lang]}>
-          {list.map((o, i) => {
-            const f = full[i], [first, second] = partsOf(m, o, lang)
+        <div className={`pl-rows ${all ? 'is-all' : ''}`} role="group" aria-label={m.question[lang]}>
+          {m.outcomes.map((o, k) => {
+            const i = list.indexOf(o), f = full[i], [first, second] = partsOf(m, o, lang), title = <b className="display">{o.name[lang].startsWith(second) ? first : o.name[lang]}</b>
             return (
-              <button key={o.id} type="button" className={`pl-tab ${i === view.i ? 'on' : ''}`} style={{ '--hue': COLOR[o.letter], '--n': i } as CSSProperties} aria-pressed={i === view.i}
-                aria-label={f === 9 ? `${o.name[lang]}, ${t('p_heard')}` : `${t('p_play')}: ${o.name[lang]}`} onClick={() => go(i)}>
-                <Block l={o.letter} /><b className="display">{o.name[lang].startsWith(second) ? first : o.name[lang]}</b>
-                <span className="pl-cells" aria-hidden="true">{Array.from({ length: 8 }, (_, c) => <i key={c} className={c < f ? 'on' : ''} />)}</span>
-              </button>
+              <div key={o.id} className={`pl-row ${i === view.i ? 'on' : ''} ${f === 9 ? 'is-heard' : ''}`} style={{ '--hue': COLOR[o.letter], '--n': k } as CSSProperties}>
+                {i < 0 ? <span className="pl-play"><Block l={o.letter} /><span>{title}</span></span> : (
+                  <button type="button" className="pl-play" aria-pressed={i === view.i} aria-label={f === 9 ? `${o.name[lang]}, ${t('p_heard')}` : `${t('p_play')}: ${o.name[lang]}`} onClick={() => go(i)}>
+                    <Block l={o.letter} /><span>{title}<span className="pl-cells" aria-hidden="true">{Array.from({ length: 8 }, (_, c) => <i key={c} className={c < f ? 'on' : ''} />)}</span></span>
+                  </button>
+                )}
+                <button type="button" className="pl-pick" aria-label={`${t('p_pick')}: ${o.name[lang]}`} onClick={() => chosen(o)}>{t('p_pick')}</button>
+              </div>
             )
           })}
         </div>
-        <Slab kind={done ? 'go' : 'ghost'} onClick={() => onChoose(take.current)}>{t('f_choose')}</Slab>
+        {!me.takes[m.id] && <p className={`pl-earn ${all ? 'is-all' : ''}`}>{all ? t('p_earned', { n: PAY.vote }) : t(n < 3 ? 'p_earnBoth' : m.kind === 'hook' ? 'p_earnAll' : 'p_earnSee')}</p>}
       </div>
     </Win>
   )
@@ -492,7 +491,7 @@ function Lineup({ m, onPick, onClose }: Props) {
   const toggle = (i: number) => {
     if (acts.includes(i)) { setMany(0); setActs(acts.filter(a => a !== i)) }
     else if (acts.length === 3) setMany(many + 1)
-    else { knock(); setActs([...acts, i]) }
+    else { buzz(); setActs([...acts, i]) }
   }
   /** Ten seconds of an act, in the one player above the list. */
   const hear = (i: number) => {
@@ -531,7 +530,7 @@ function Lineup({ m, onPick, onClose }: Props) {
                       <Slab kind={acts.includes(ear) ? 'ghost' : 'go'} arrow={false} aria-label={`${t('p_pick')}: ${all[ear].name[lang]}`} aria-pressed={acts.includes(ear)} onClick={() => toggle(ear)}>{t(acts.includes(ear) ? 'y_picked' : 'p_pick')}</Slab>
                       <button type="button" className="win-x" aria-label={t('close')} onClick={() => { yt.current?.pause(); setEar(null) }}>×</button>
                     </div>
-                    {run === 'fail' || run === 'late' ? <Refused media={clip} again={() => hear(ear)} /> : run === 'ask' && <p className="pl-hint" role="status">{t('y_press')}</p>}
+                    {(run === 'ask' || run === 'late') && <p className="pl-hint" role="status">{t(run === 'ask' ? 'y_press' : 'y_wait')}</p>}{(run === 'fail' || run === 'late') && <Refused media={clip} late={run === 'late'} again={() => hear(ear)} />}
                     {run !== 'fail' && <Credit media={clip} />}
                   </div>
                 )}

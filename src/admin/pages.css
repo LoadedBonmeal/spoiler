@@ -1,0 +1,108 @@
+/* The menu, the pages behind it, and the sign-in. The frame gives the row they stand in and draws the title: here are only lists, forms and two
+   pictures on the bare stage. No grounds behind groups, no lines between them: size and distance do that. */
+
+.mn, .pg { --say: clamp(17px, 1.1vw + .6vmin, 30px); --name: clamp(22px, 1.1vw + 1.6vmin, 48px); --field: clamp(16px, .3vw + .85vmin, 26px); width: 100%; margin: 0 auto; }
+.pg { container: page / inline-size; max-width: clamp(960px, 50vw, 1600px); min-height: 100%; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: clamp(16px, 3vmin, 40px); padding-bottom: 24px; }
+.pg > .pick { justify-content: center; } .pg > .pick button { font-size: var(--field); min-height: max(48px, 3em); }
+@media (max-width: 639px) { .pg > .pick { flex-wrap: nowrap; margin-inline: -8px; } .pg > .pick button { flex: 1 1 auto; min-width: 0; padding: 4px 6px; font-size: clamp(13px, 3.9vw, 16px); } }
+.pg-says { font-size: var(--say); line-height: 1.35; text-align: center; text-wrap: balance; }
+.pg-none { align-self: center; padding: 10vh 0; font-size: var(--say); text-align: center; color: var(--dust); }
+
+/* ------------------------------------------------------------- the menu */
+.mn { max-width: clamp(720px, 40vw, 1080px); min-height: 100%; display: grid; align-content: safe center; gap: 0; }
+.mn > :is(a, button) { display: flex; align-items: center; justify-content: space-between; gap: 24px; width: 100%; min-height: clamp(44px, 8vmin, 96px); padding: 0 16px; text-align: left; text-decoration: none; text-transform: uppercase; font: 400 clamp(28px, 5vmin, 64px)/1 var(--display); color: var(--fg); animation: pg-rise var(--d-fast) var(--e-out) calc(min(var(--n), 5) * 25ms) backwards; }
+html[lang=ro] .mn > * { line-height: 1.08; }
+@keyframes pg-rise { from { opacity: 0; transform: translateY(16px); } }
+/* An arrow of five cells, cut from a block. */
+.mn > * > i, .rm-more .is-go { flex: none; width: 24px; height: 24px; background: currentColor; clip-path: polygon(50% 0, 66.6% 0, 66.6% 16.6%, 83.3% 16.6%, 83.3% 33.3%, 100% 33.3%, 100% 66.6%, 83.3% 66.6%, 83.3% 83.3%, 66.6% 83.3%, 66.6% 100%, 50% 100%, 50% 66.6%, 0 66.6%, 0 33.3%, 50% 33.3%); transition: transform var(--d-fast) var(--e-out); }
+@media (hover: hover) and (pointer: fine) { .mn > :hover { background: var(--fg); color: var(--bg); } .mn > :hover > i { transform: translateX(8px); } }
+.mn > :active { background: var(--fg); color: var(--bg); }
+@media (max-width: 639px) { .mn { align-content: start; } .mn > :is(a, button) { min-height: 60px; padding: 0 4px; font-size: clamp(21px, 6.6vw, 30px); } }
+@media (max-width: 639px) and (max-height: 700px) { .mn > :is(a, button) { min-height: 46px; } }
+@media (min-width: 600px) and (max-height: 620px) { .mn { max-width: 960px; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; } .mn > :is(a, button) { min-height: 56px; font-size: 26px; } }
+
+/* ------------------------------------------------------------- tests */
+.pg-tests { max-width: clamp(1120px, 62vw, 1800px); }
+.ts { display: grid; gap: clamp(6px, 1vmin, 14px); }
+.ts a { --high: clamp(64px, 8.4vmin, 120px); display: grid; grid-template-columns: calc(var(--high) * 16 / 9) minmax(0, 1fr) auto; grid-template-rows: 1fr 1fr; align-items: center; gap: 0 24px; min-height: var(--high); text-decoration: none; animation: pg-rise var(--d-rise) var(--e-out) backwards; }
+.ts-pic { grid-area: 1 / 1 / 3 / 2; align-self: stretch; overflow: hidden; } .ts-pic > * { height: 100%; }
+.ts b { align-self: end; font-size: clamp(22px, .7vw + 1.6vmin, 40px); font-weight: 400; line-height: 1; } .ts-o { grid-column: 2; align-self: start; display: flex; align-items: center; gap: 10px; min-width: 0; padding-top: 4px; font-size: clamp(15px, .4vw + .9vmin, 22px); line-height: 1.2; }
+.ts-o > span:not(.px-let) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ts em { font-style: normal; color: var(--dust); }
+.ts .px-stamp { grid-area: 1 / 3 / 3 / 4; rotate: 0deg; animation: none; font-size: clamp(24px, .6vw + 1.8vmin, 44px) !important; }
+.ts .ts-new { display: flex; justify-content: space-between; padding: 0 24px; background: var(--go); color: var(--ink); } .ts-new b { align-self: center; font-size: clamp(26px, .7vw + 2.2vmin, 48px); } .ts-new i { font: 400 44px/1 var(--display); }
+@media (hover: hover) and (pointer: fine) { .ts li:not(:first-child) a:hover { background: var(--glass); } .ts li:not(:first-child) a:hover b { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 6px; } }
+@media (max-width: 639px) { .ts { gap: 20px; } .ts-o > span:not(.px-let) { white-space: normal; } .ts a { --high: 72px; grid-template-columns: 104px minmax(0, 1fr); grid-template-rows: auto auto auto; gap: 2px 14px; } .ts-pic { grid-row: 1 / 4; align-self: start; aspect-ratio: 1; } .ts .px-stamp { grid-area: 3 / 2; justify-self: start; margin-top: 6px; font-size: 20px !important; } .ts .ts-new { min-height: 56px; padding: 0 16px; } }
+
+/* ------------------------------------------------------------- fans: people as rows, with one large number each */
+.pg:is(.pg-friends, .pg-first, .pg-best) { max-width: none; grid-template-rows: auto minmax(0, 1fr) auto; align-content: stretch; }
+.pg-rows { display: grid; align-content: space-evenly; gap: clamp(12px, 2.4vmin, 40px); width: 100%; max-width: 1500px; margin: 0 auto; }
+.pg-rows li { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 5fr) clamp(150px, 24vmin, 340px); align-items: center; gap: 4px 24px; animation: pg-rise var(--d-rise) var(--e-out) backwards; } .pg-rows li:nth-child(2) { animation-delay: 40ms; } .pg-rows li:nth-child(3) { animation-delay: 80ms; } .pg-rows li:nth-child(4) { animation-delay: 120ms; } .pg-rows li:nth-child(5) { animation-delay: 160ms; }
+.pg-rows b { font-size: var(--name); font-weight: 400; line-height: 1; overflow-wrap: anywhere; } .pg-rows li > span { display: flex; align-items: center; gap: 12px; font-size: var(--say); line-height: 1.2; }
+.pg-rows strong { font-size: clamp(44px, 8vmin, 112px); font-weight: 400; line-height: .85; text-align: right; font-variant-numeric: tabular-nums; } .pg-rows small { display: block; margin-top: 8px; font: 400 clamp(15px, .5vw + .8vmin, 22px)/1.2 var(--text); text-transform: none; color: var(--dust); }
+.fa-tree { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: 32px; } .fa-tree .chains { min-width: 0; } .fa-tree .chains svg { max-height: 62dvh; } .fa-tree .pg-rows li { grid-template-columns: minmax(0, 1fr) auto; } .is-names { align-content: center; gap: clamp(24px, 6vmin, 72px); }
+@container page (min-width: 1000px) { .fa-tree { grid-template-columns: minmax(0, 7fr) minmax(0, 6fr); gap: clamp(32px, 5vw, 96px); } }
+@media (min-width: 600px) and (max-height: 620px) { .fa-tree { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; } .fa-tree .chains svg { max-height: 44dvh; } .is-names { gap: 12px; } }
+@container page (max-width: 559.9px) { .pg-rows { align-content: start; gap: 24px; } .pg-rows li { grid-template-columns: minmax(0, 1fr) auto; } .pg-rows li > span { grid-row: 2; } .pg-rows strong { grid-area: 1 / 2 / 3 / 3; } .pg-rows small { margin-top: 4px; } }
+
+/* ------------------------------------------------------------- the code, starting with real people */
+.rm { display: grid; justify-items: center; gap: 24px; text-align: center; } .rm > .qr-live { width: min(100%, 46dvh, 560px); }
+.rm > div { display: grid; gap: 16px; width: 100%; max-width: 440px; } .rm-url { font-size: clamp(26px, 1.6vw + 1.6vmin, 56px); text-transform: none; overflow-wrap: anywhere; } .rm .slab > span:only-child { margin: auto; }
+@container page (min-width: 560px) { .rm { grid-template-columns: auto minmax(0, 440px); justify-content: center; align-items: center; gap: clamp(40px, 6vw, 96px); text-align: left; } .rm > .qr-live { width: min(44cqi, 54dvh, 560px); } .rm .pg-says { text-align: left; } }
+.rm-more { display: grid; width: 100%; } .rm-more button { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 64px; text-align: left; text-transform: uppercase; font: 400 clamp(24px, 3.4vmin, 40px)/1.05 var(--display); } .rm-more i { width: 24px; font: 400 44px/24px var(--display); text-align: center; } .rm-more button:disabled { color: var(--dust); }
+.rm-photos { display: grid; justify-items: center; gap: 8px; text-align: center; font-size: 15px; line-height: 1.5; color: var(--dust); } .rm-photos summary { min-height: 44px; padding: 12px; cursor: pointer; }
+.pg-real { align-content: center; } .rl { justify-self: center; display: grid; gap: clamp(20px, 4vmin, 48px); width: 100%; max-width: clamp(720px, 44vw, 1200px); } .rl .slab { max-width: 440px; margin: 0 auto; } .rl .slab > span:only-child { margin: auto; }
+.rl-all { display: grid; grid-template-columns: repeat(20, minmax(0, 1fr)); gap: clamp(3px, .6vmin, 8px); } .rl-all i { aspect-ratio: 1; background: var(--glass); background: color-mix(in srgb, var(--fg) 36%, transparent); } .rl-all .is-real { background: var(--fg); }
+
+/* ------------------------------------------------------------- forms (desk.tsx) */
+.pg-form, .pg-form form, .pg-form .stacked, .pg-form fieldset, .pg-form .material, form.pg-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+/* Only the language of the house first. The other one is a tick away, and what is written there is sent in any case. */
+.pg-form form:not(.has-ro) .is-ro { display: none; } .pg-form form:not(.has-ro) .pair:has(> .is-ro) { grid-template-columns: minmax(0, 1fr); } .pg-form form > .dust:first-child { font-size: var(--say); text-align: center; }
+.pg-form { font-size: var(--field); } .pg-form label { display: grid; gap: 6px; font-size: var(--field); line-height: 1.3; } .pg-form .check { grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 12px; min-height: 48px; } .pg-form .check input { width: 24px; height: 24px; margin: 0; accent-color: var(--go); }
+.pg-form :is(input:not([type=range], [type=checkbox]), select) { background: var(--glass); min-height: max(52px, 2.6em); font-size: max(17px, 1em); } .pg-form .slab { font-size: max(16px, 1em); min-height: max(56px, 2.8em); }
+.pg-form fieldset { margin: 0; padding: 24px 0 8px; border: 0; min-width: 0; } .pg-form legend { float: left; display: flex; align-items: center; gap: 12px; padding: 0 0 4px; font: 400 max(28px, 1.5em)/1 var(--display); text-transform: uppercase; } .pg-form legend + * { clear: both; }
+.pg-form .pair, .pg-form .three { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px 12px; align-items: end; }
+.pg-form details > :not(summary) { padding: 4px 0 12px; } .pg-form summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; font: 400 max(24px, 1.3em)/1.05 var(--display); text-transform: uppercase; cursor: pointer; list-style: none; } .pg-form summary::-webkit-details-marker { display: none; } .pg-form summary::after { content: '+'; font-size: 32px; } .pg-form [open] > summary::after { content: '−'; }
+.pg-form input[type=file] { padding: 11px 12px; } .pg-form input[type=file]::file-selector-button { border: 0; padding: 6px 10px; margin-right: 10px; font: 650 15px/1 var(--text); color: var(--bg); background: var(--fg); }
+.pg-form .cells { height: 16px; } .pg-form .cells i { animation: none; background: var(--rule); } .pg-form .cells .on { background: var(--fg); }
+.pg-form .m-long input { min-height: 44px; padding: 0; background: none; accent-color: var(--go); }
+/* Small enough to stay in sight above its own button. `.is-tall` alone is the fans' player, with a grid. */
+.pg-form .m-tube { margin-inline: auto; max-width: min(100%, 62vh); } .pg-form .m-tube.is-tall { display: block; height: auto; max-width: min(100%, 34vh); }
+.pg-form .hand { grid-template-columns: minmax(0, 1fr); } .pg-form .hand input { min-height: 64px; font-size: 40px; }
+.pg-form .claims { gap: 20px; } .pg-form .claims li { grid-template-columns: 124px minmax(0, 1fr); padding: 0; background: none; } .pg-form .claims b { font-size: clamp(40px, 4.6vmin, 72px); font-weight: 400; } .pg-form .claims small { font-size: max(15px, .85em); } .pg-form .claims li > :last-child { grid-column: 1 / -1; width: 100%; } .pg-form .claims .slab > span { margin: 0 auto; }
+.pg-form .q-table :is(th, td) { padding-block: 10px; } .pg-form .q-table th { font-size: 15px; } .pg-form .q-table :is(th, td):nth-child(n + 2) { padding-left: 12px; } .pg-form .q-table td:first-child { font: 400 clamp(22px, 2.8vmin, 34px)/1 var(--display); } .pg-form .q-table td.display { font-size: clamp(30px, 4vmin, 48px); } .pg-form .q-table { font-size: 1em; } .pg-form .q-table small { margin-top: 4px; font: 400 max(15px, .85 * var(--field))/1.3 var(--text); } .pg-form .q-table button { white-space: nowrap; } .pg-form .q-table .advice { text-align: right; white-space: normal; line-height: 1.2; }
+.pg-form .reward .slab { justify-self: end; width: auto; min-width: 140px; min-height: 48px; } .pg-form .reward .slab > span { margin: auto; } .pg-form .reward .three { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pg-form .reward .three > :nth-child(2) { grid-column: 1 / -1; order: -1; }
+@container page (min-width: 480px) { .pg-form .three, .pg-form .reward .three { grid-template-columns: repeat(3, minmax(0, 1fr)); } .pg-form .reward .three > :nth-child(2) { grid-column: auto; order: 0; } .pg-form .claims li { grid-template-columns: clamp(140px, 17cqi, 240px) minmax(0, 1fr) auto; } .pg-form .claims li > :last-child { grid-column: auto; width: auto; min-width: 140px; } }
+@container page (min-width: 600px) { .pg-form .pair { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pg-form .hand { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; } .pg-form .hand .slab { min-height: 64px; } }
+.pg-sheet { max-width: 560px; margin: 0 auto; padding: 8px 24px 32px; } .pg-sheet h2 { font-size: clamp(32px, 5vmin, 52px); text-align: center; } .pg-sheet > p { text-align: center; }
+
+.pg-daily { max-width: clamp(1120px, 62vw, 1700px); grid-template-rows: auto minmax(0, 1fr); align-content: stretch; } .dy { display: grid; gap: 24px; align-self: center; align-items: center; } @media (max-width: 639px) { .dy { align-self: start; } } .dy-pic { display: grid; gap: 12px; } .dy-pic .display { font-size: var(--name); line-height: 1; } @container page (min-width: 560px) { .dy { grid-template-columns: minmax(0, 8fr) minmax(0, 5fr); gap: clamp(24px, 5cqi, 80px); } }
+
+.dy:not(:has(.dy-pic)) { grid-template-columns: minmax(0, 560px); justify-content: center; }
+
+:is(.pg-fans, .pg-rewards) .stacked > .dust { padding: 9vh 0; font-size: var(--say); text-align: center; }
+/* A short form does not need a sheet as high as the screen. */
+.n-panel:has(.pg-sheet) { top: auto; max-height: calc(100dvh - 24px); }
+
+/* ------------------------------------------------------------- sign-in */
+.signin { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 100dvh; }
+.in-top { display: flex; align-items: center; justify-content: space-between; padding: 12px clamp(16px, 6vw, 120px); } .in-top button:not(.lang button) { min-height: 44px; font-weight: 650; }
+.in-main { display: grid; justify-items: center; align-content: center; gap: 20px; padding: 0 16px 6vh; }
+.in-logo img { display: block; width: auto; height: auto; max-width: 220px; max-height: 64px; } .in-logo b { font-size: 48px; line-height: 1; }
+.signin h1 { font-size: clamp(40px, 2.2vw + 3.2vmin, 88px); text-align: center; }
+.in-win { --c: 4px; position: relative; width: min(100%, 520px); padding: 24px; background: var(--glass); } .in-win .egg { --c: inherit; } .in-win.has-head { margin-top: calc(47 * var(--c)); }
+.in-win form { display: grid; gap: 12px; }
+.in-pin { position: relative; display: grid; gap: 10px; font-weight: 650; } .in-pin > span:first-child { text-align: center; }
+/* One real field lies over the cells: any keyboard, any password manager, any length. */
+.in-pin input { position: absolute; inset: auto 0 0; z-index: 1; height: 64px; padding: 0; background: none; color: transparent; caret-color: transparent; text-align: center; outline: none; } .in-pin input::selection { color: transparent; background: none; }
+.in-cells { display: grid; grid-template-columns: repeat(var(--cells), minmax(0, 64px)); justify-content: center; gap: 8px; height: 64px; }
+.in-cells i { display: grid; place-items: center; background: #2c2c31; } .in-cells .on::after { content: ''; width: 40%; max-width: 24px; aspect-ratio: 1; background: var(--bone); }
+.in-pin:focus-within .in-cells i { background: #3c3c43; } .in-pin:focus-within .in-cells .at { background: #55555e; } .in-pin:focus-within .at::after { content: ''; width: 24px; max-width: 50%; height: 4px; background: var(--bone); animation: egg-blink 1s steps(1) infinite; }
+.in-note { min-height: 24px; color: var(--bad); font-weight: 650; text-align: center; }
+@media (max-width: 479px) { .in-win { --c: 3px; } }
+@media (max-height: 760px) { .in-win { --c: 3px; padding: 20px; } .in-main { gap: 12px; padding-bottom: 16px; } .in-note { min-height: 0; } }
+@media (max-height: 640px) { .in-win { --c: 2px; } .signin h1 { font-size: 40px; } .in-logo img { max-height: 40px; } }
+@media (max-height: 560px) { .signin .egg { display: none; } .in-win.has-head { margin-top: 0; } .in-logo img { max-height: 28px; } .signin h1 { font-size: 32px; } .in-top { padding-block: 4px; } .in-win { padding: 12px 20px; } .in-pin input, .in-cells { height: 48px; } .in-pin { gap: 6px; } }
+@media (min-width: 1280px) and (min-height: 880px) { .in-win { --c: 5px; } }
+@media (min-width: 1800px) and (min-height: 1000px) { .in-win { --c: 6px; width: 620px; padding: 32px; } .in-main { gap: 28px; } .in-logo img { max-width: 320px; max-height: 88px; } .in-pin input, .in-cells { height: 80px; } .in-cells { grid-template-columns: repeat(var(--cells), minmax(0, 80px)); } }
+@media (min-width: 2200px) and (min-height: 1300px) { .in-win { --c: 8px; width: 820px; } }
+@media (prefers-reduced-motion: reduce) { .mn > *, .ts a, .pg-rows li { animation: fade .16s both !important; } }

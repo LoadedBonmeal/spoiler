@@ -2,7 +2,7 @@
 const en = {
   ai_h: 'What should I do?', ai_ph: 'Ask, or tell me what to prepare', ai_phOff: 'No connection',
   ai_back: 'Back', ai_close: 'Close the assistant', ai_new: 'New chat', ai_resume: 'Back to the chat ({n})', ai_resumeTask: 'Back to the draft',
-  ai_all: 'Everything I can do', ai_less: 'Show less', ai_tasks: 'What I can prepare', ai_or: 'Or ask',
+  ai_all: 'Everything I can do', ai_tasks: 'What I can prepare',
   ai_lead: '“{x}” is ahead · {n}', ai_vote1: 'vote', ai_votes: 'votes',
   ai_toAsk: 'Answer', ai_toDo: 'Prepare', ai_route: 'What happens with your words', ai_instead: 'Answer it instead',
   ai_think: 'Preparing…', ai_now: 'Show it without AI', ai_ready: 'Draft ready. Check it.', ai_see: 'See the draft',
@@ -20,13 +20,13 @@ const en = {
   ai_doc: 'Text', ai_docTitle: 'Title', ai_copy: 'Copy', ai_copied: 'Copied', ai_share: 'Share', ai_tell: 'Now tell your fans',
   ai_byAi: "Worded by AI. The numbers are this room's.", ai_byRules: "Written from this room's numbers, without AI.",
   ai_watch: 'Tell me when the leader changes', ai_watchNote: 'You get a note while the panel is open.', ai_turned: '“{x}” leads now', ai_look: 'Look', ai_hide: 'Hide',
-  ai_page: 'Open on the page',
-  askLive: "This room's numbers · {t}", confidenceRow: "Fans' guess",
+  ai_news: 'New leader', askWall: 'Show on the big screen', askNext: 'Another chart',
+  s_first: 'Who knew first?',
 }
 const ro: typeof en = {
   ai_h: 'Cu ce te ajut?', ai_ph: 'Întreabă sau cere o ciornă', ai_phOff: 'Fără conexiune',
   ai_back: 'Înapoi', ai_close: 'Închide asistentul', ai_new: 'Conversație nouă', ai_resume: 'Înapoi la conversație ({n})', ai_resumeTask: 'Înapoi la ciornă',
-  ai_all: 'Tot ce pot face', ai_less: 'Arată mai puțin', ai_tasks: 'Ce pot pregăti', ai_or: 'Sau întreabă',
+  ai_all: 'Tot ce pot face', ai_tasks: 'Ce pot pregăti',
   ai_lead: 'Conduce „{x}” · {n}', ai_vote1: 'vot', ai_votes: 'voturi',
   ai_toAsk: 'Răspunde', ai_toDo: 'Pregătește', ai_route: 'Ce fac cu ce ai scris', ai_instead: 'Mai bine răspunde-mi',
   ai_think: 'Pregătesc…', ai_now: 'Arată fără AI', ai_ready: 'Ciornă gata. Verific-o.', ai_see: 'Vezi ciorna',
@@ -44,7 +44,7 @@ const ro: typeof en = {
   ai_doc: 'Text', ai_docTitle: 'Titlu', ai_copy: 'Copiază', ai_copied: 'Copiat', ai_share: 'Distribuie', ai_tell: 'Acum spune-le fanilor',
   ai_byAi: 'Formulat de AI. Cifrele sunt ale camerei.', ai_byRules: 'Scris din cifrele camerei, fără AI.',
   ai_watch: 'Anunță-mă când se schimbă liderul', ai_watchNote: 'Primești un mesaj cât timp panoul e deschis.', ai_turned: 'Acum conduce „{x}”', ai_look: 'Vezi', ai_hide: 'Ascunde',
-  ai_page: 'Deschide pe pagină',
-  askLive: 'Din cifrele camerei · {t}', confidenceRow: 'Ce cred fanii',
+  ai_news: 'Lider nou', askWall: 'Arată pe ecranul mare', askNext: 'Alt grafic',
+  s_first: 'Cine a știut primul?',
 }
 export default { en, ro }

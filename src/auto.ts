@@ -1,59 +1,30 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { drawable } from '../shared/figures.ts'
-import type { Market, Snapshot } from '../shared/game.ts'
-import type { Scene } from './ask.tsx'
+import type { Snapshot } from '../shared/game.ts'
 import { dissolve } from './kit.tsx'
-import { aboutOf, scenesOf } from './scenes.tsx'
+import { HOLD, shots, turned, type Has, type Shot } from './round.ts'
 
-/** One thing the wall shows while nobody is at the keys. reveal: a question has just closed and the wall is already showing it. */
-export type Shot = { kind: 'scene'; at: number; scene: Scene } | { kind: 'code' | 'night' | 'reveal' }
-const IDLE = 45_000, HOLD = { scene: 12_000, reveal: 12_000, code: 10_000, night: 20_500 }
-
-/** The loop for this room as it is now. Nothing without data gets a turn; only a room where everything is closed goes through its closed questions. */
-export function shots(s: Snapshot, code: boolean): Shot[] {
-  const open = s.markets.filter(m => m.status === 'open'), out: Shot[] = []
-  // After its own scenes a question passes on to one about the whole room, each time the next one.
-  const rooms = (['next', 'spread', 'ears'] as const).filter(x => x === 'next' ? s.kpi.calls > 0 : drawable(aboutOf(x, s.markets[0], false)!, s))
-  let n = 0
-  const add = (at: number, scene: Scene) => { out.push({ kind: 'scene', at, scene }); if (++n % 5 === 0 && code) out.push({ kind: 'code' }) }
-  for (const [i, m] of (open.length ? open : s.markets).entries()) {
-    const at = s.markets.indexOf(m)
-    for (const scene of scenesOf(m, s)) if (scene === 'result' || ['why', 'who', 'trust'].includes(scene) && drawable(aboutOf(scene, m, false)!, s)) add(at, scene)
-    if (rooms.length) add(at, rooms[i % rooms.length])
-  }
-  return [...out, { kind: 'night' }]
-}
-
-const lead = (m: Market) => m.outcomes.reduce((a, o) => (o.p > a.p ? o : a)).id
-/** The question the room has just turned to: somebody else leads it, or five calls came in within ten seconds. Its place, or -1. */
-export function turned(old: Snapshot, s: Snapshot): number {
-  return old.round !== s.round ? -1 : s.markets.findIndex(m => {
-    const was = old.markets.find(x => x.id === m.id), last = m.history.at(-1)?.[0] ?? 0
-    if (m.status !== 'open' || !was?.history.length || was.history.at(-1)![0] === last) return false
-    return lead(was) !== lead(m) || m.history.filter(h => last - h[0] < 10_000).length >= 5
-  })
-}
+const IDLE = 45_000
+/** Somebody is in the middle of something: a dialog, the assistant, a field, the code, or a piece that plays. */
+const busy = () => !!document.querySelector('dialog[open], .codeshow, .night, .reveal, .s-light, .px-light') || !!document.documentElement.dataset.ai || !!document.activeElement?.matches('input, textarea, select, [contenteditable]')
 
 /**
- * A wall that directs itself after 45 seconds without a key or a pointer. `play` shows a shot, `home` goes back to where the host was.
- * The first input ends it and is then handled as always: pressing 2 goes to question 2.
- * code: this screen may show the code of the room.
+ * The stage directs itself after 45 seconds without a key or a pointer, or at once with the button or the key A. It never touches the address:
+ * the first input ends it, so everybody is back exactly where they were, and does nothing else.
+ * rest: this screen must not move by itself now (a phone, a page with a form, an open assistant).
  */
-export function useAuto(snap: Snapshot | null, wide: boolean, code: boolean, play: (s: Shot) => void, home: () => void) {
+export function useAuto(snap: Snapshot | null, rest: boolean, has: Has) {
   const [now, set] = useState<{ n: number; shot: Shot } | null>(null)
-  const feed = useRef(snap), on = useRef(now), off = useRef(false), cut = useRef(0), woke = useRef<Event | null>(null), act = useRef({ code, play, home })
-  const before = useRef(snap)
-  feed.current = snap; on.current = now; act.current = { code, play, home }
+  const feed = useRef(snap), on = useRef(now), cut = useRef(0), before = useRef(snap), can = useRef({ has, rest })
+  feed.current = snap; on.current = now; can.current = { has, rest }
   const turn = useCallback((n: number, shot?: Shot) => {
-    const all = feed.current && shots(feed.current, act.current.code)
-    const from = on.current                                        // a key in the meantime has the last word
-    if (all) dissolve(() => { if (on.current === from) set({ n, shot: shot ?? all[n % all.length] }) })
+    const all = feed.current ? shots(feed.current, can.current.has) : [], from = on.current      // a key in the meantime has the last word
+    if (all.length) dissolve(() => { if (on.current === from && !can.current.rest) set({ n, shot: shot ?? all[n % all.length] }) })
   }, [])
-  const stop = useCallback(() => { if (on.current) { on.current = null; set(null); act.current.home() } }, [])
+  const stop = useCallback(() => { on.current = null; set(null) }, [])
 
   useEffect(() => {
-    let last = Date.now(), x = -1, y = -1
+    let last = Date.now(), x = -1, y = -1, woke = 0
     const input = (e: Event) => {
       if (e instanceof PointerEvent && e.type === 'pointermove') {       // a page that changes under a resting mouse reports moves too
         const far = Math.hypot(e.clientX - x, e.clientY - y) > 3, first = x < 0
@@ -62,41 +33,36 @@ export function useAuto(snap: Snapshot | null, wide: boolean, code: boolean, pla
         if (first) return
       }
       last = Date.now()
-      if (!on.current) return
-      woke.current = e
-      // At once, so that the same key finds the host's own screen. Only / waits: the chat would be busy listening anew while its key passes.
-      if ((e as KeyboardEvent).key === '/') setTimeout(stop); else flushSync(stop)
+      if (!on.current || (e.target as Element).closest?.('[data-play]')) return      // its own button stops it by itself
+      woke = last
+      flushSync(stop)
+      if (e instanceof KeyboardEvent) { e.preventDefault(); e.stopImmediatePropagation() }
     }
+    // What was under the finger when it came down is gone: that tap has only ended the show.
+    const tap = (e: Event) => { if (Date.now() - woke < 600) { e.preventDefault(); e.stopImmediatePropagation() } }
     const kinds = ['keydown', 'pointerdown', 'pointermove', 'wheel'] as const
-    kinds.forEach(k => addEventListener(k, input, { capture: true, passive: true }))
-    // A dialog, the chat, a code or a name that the host put up stays up.
-    const busy = () => !!document.querySelector('dialog[open], .codeshow, .night') || !!document.documentElement.dataset.ask || !!document.activeElement?.matches('input, textarea, select')
-    const id = setInterval(() => { if (busy()) last = Date.now(); else if (wide && !off.current && !on.current && !document.hidden && Date.now() - last > IDLE) turn(0) }, 1000)
-    return () => { clearInterval(id); kinds.forEach(k => removeEventListener(k, input, { capture: true })) }
-  }, [wide, turn, stop])
-  useEffect(() => { if (!wide) stop() }, [wide, stop])
+    kinds.forEach(k => addEventListener(k, input, { capture: true, passive: k !== 'keydown' }))
+    addEventListener('click', tap, true)
+    const id = setInterval(() => { if (can.current.rest || busy()) last = Date.now(); else if (!on.current && !document.hidden && Date.now() - last > IDLE) turn(0) }, 1000)
+    return () => { clearInterval(id); kinds.forEach(k => removeEventListener(k, input, { capture: true })); removeEventListener('click', tap, true) }
+  }, [turn, stop])
+  useEffect(() => { if (rest) stop() }, [rest, stop])
 
-  // Before the paint, so the question before never flashes up under a code that goes away.
   useLayoutEffect(() => {
     if (!now) return
-    act.current.play(now.shot)
     const id = setTimeout(() => turn(now.n + 1), HOLD[now.shot.kind])
     return () => clearTimeout(id)
   }, [now, turn])
-  // The composer reads this and keeps its question while the wall moves.
-  useEffect(() => { if (now) { document.documentElement.dataset.auto = 'on'; return () => { delete document.documentElement.dataset.auto } } }, [!now])   // eslint-disable-line
 
   // The room cuts in.
   useEffect(() => {
     const old = before.current
     before.current = snap
     if (!snap || !old || !on.current) return
-    const { n, shot } = on.current, at = Date.now() - cut.current < 5000 ? -1 : turned(old, snap)       // two close races must not make it flicker
-    if (snap.markets.some(m => m.status === 'resolved' && old.markets.find(x => x.id === m.id)?.status === 'open')) turn(n, { kind: 'reveal' })
-    else if (at >= 0 && shot.kind !== 'reveal' && !(shot.kind === 'scene' && shot.at === at && shot.scene === 'result')) { cut.current = Date.now(); turn(n, { kind: 'scene', at, scene: 'result' }) }
+    const { n, shot } = on.current, m = Date.now() - cut.current < 5000 ? undefined : turned(old, snap)       // two close races must not make it flicker
+    if (snap.markets.some(m => m.status === 'resolved' && old.markets.find(x => x.id === m.id)?.status === 'open')) set({ n, shot: { kind: 'reveal' } })
+    else if (m && shot.kind !== 'reveal' && !(shot.kind === 'scene' && shot.spot.at === 'q' && shot.spot.id === m.id && shot.spot.view === 'result')) { cut.current = Date.now(); turn(n, { kind: 'scene', spot: { at: 'q', id: m.id, view: 'result' }, other: 0 }) }
   }, [snap, turn])
 
-  /** Key A. The key has already ended a running show, so it only has to stay off. */
-  const toggle = (e: KeyboardEvent) => { off.current = woke.current === e; if (!off.current && wide) turn(0) }
-  return { shot: now?.shot ?? null, toggle }
+  return { shot: now?.shot ?? null, turn: now, toggle: () => { if (on.current) dissolve(stop); else turn(0) } }
 }

@@ -23,7 +23,7 @@ const box = (x: number, y: number, w: number, h: number, c: number) => { for (le
 // ------------------------------------------------------------- stills
 
 /** A picture ready to be drawn: ours as it is, a real one turned grey with its full range from black to white. */
-interface Still { src: HTMLImageElement | HTMLCanvasElement; w: number; h: number }
+interface Still { src: HTMLImageElement | HTMLCanvasElement; w: number; h: number; real?: true; cut?: number[]; more?: () => void }      // cut: what is left without bars, in parts of the film's frame. more: fetches the larger file, once
 const pics = new Map<string, Still | null>(), waiting = new Set<() => void>()
 /**
  * Real pictures come in colour and in any light. This makes them as our own stills are: grey, over the full range from
@@ -31,19 +31,22 @@ const pics = new Map<string, Still | null>(), waiting = new Set<() => void>()
  * or eight tones turn to mud. Done once for a picture. tall: YouTube shows an upright video between two dark panels,
  * which go, and so do black bars around a film. focus: where its subject is, which then sets the light.
  */
-function grey(img: HTMLImageElement, tube: boolean, tall: boolean, focus?: Focus): Still {
-  const k = Math.min(1, 640 / img.naturalWidth), wide = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k), w = tall ? Math.floor((h * 9) / 16) - 2 : wide
+function grey(img: HTMLImageElement, tube: boolean, tall: boolean, focus?: Focus, cut?: number[]): Still {
+  const k = Math.min(1, 1280 / img.naturalWidth), wide = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k), w = tall ? Math.floor((h * 9) / 16) - 2 : wide
   const sheet = (w: number, h: number) => { const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d', { willReadFrequently: true })!; g.imageSmoothingQuality = 'high'; return { c, g } }
   const { c: src, g } = sheet(w, h)
   g.drawImage(img, (w - wide) / 2, 0, wide, h)
   const all = g.getImageData(0, 0, w, h).data, lum = (i: number) => all[i * 4] * 0.3 + all[i * 4 + 1] * 0.59 + all[i * 4 + 2] * 0.11
   const dark = (from: number, step: number, count: number) => { for (let i = 0; i < count; i++) if (lum(from + i * step) > 28) return false; return true }
   let [x, y, r, b] = [0, 0, w, h]
-  if (tube) {
+  const bar = tube && !tall && w / h < 1.5 ? h / 8 : 0      // the small file is 4:3, with the film's frame in the middle
+  if (cut) [x, y, r, b] = [cut[0] * w, cut[1] * h, cut[2] * w, cut[3] * h].map(Math.round)
+  else if (tube) {
     while (y < h * 0.3 && dark(y * w, 1, w)) y++
     while (b > h * 0.7 && dark((b - 1) * w, 1, w)) b--
     while (x < w / 4 && dark(x, w, h)) x++
     while (r > w * 0.75 && dark(r - 1, w, h)) r--
+    x += x && 2; y += y && 2; r -= r < w ? 2 : 0; b -= b < h ? 2 : 0      // the last line of a bar is half picture, and would stay as a dark edge
   }
   const pw = r - x, ph = b - y, small = sheet(Math.ceil(pw / 24), Math.ceil(ph / 24)), soft = sheet(pw, ph)
   small.g.drawImage(src, x, y, pw, ph, 0, 0, small.c.width, small.c.height)
@@ -61,11 +64,21 @@ function grey(img: HTMLImageElement, tube: boolean, tall: boolean, focus?: Focus
   for (let i = 0; i < px.length; i += 4) px[i] = px[i + 1] = px[i + 2] = tone[px[i]]
   src.width = pw; src.height = ph
   g.putImageData(d, 0, 0)
-  return { src, w: pw, h: ph }
+  return { src, w: pw, h: ph, real: true, cut: [x / w, Math.max(0, y - bar) / (h - 2 * bar), r / w, Math.min(1, (b - bar) / (h - 2 * bar))] }
 }
-const LOCAL = 0.3
+const LOCAL = 0.7, SHORT = 1      // LOCAL: how much a part is set off from what is around it. SHORT: with fewer pixels than this to a cell, the larger file comes
+/** How large a cell is in CSS pixels, in a picture of w x h of them: always whole pixels of the screen. Small pictures get finer cells, or a face in them is not recognised. */
+export const dot = (w: number, h: number) => { const k = Math.min(3, devicePixelRatio || 1); return Math.max(1, Math.round(Math.min(1.5, Math.max(1, Math.min(w, h) / 100)) * k)) / k }
 /** Calls back every time a still has arrived, for whoever draws only once. Gives back the way to stop. */
 export const onArt = (f: () => void) => { waiting.add(f); return () => { waiting.delete(f) } }
+/** The files of a page come in the order they are looked at: one further down than a fifth of a screen is not fetched before it is nearer. */
+let far = false
+const near = new WeakSet<Element>(), sight = new IntersectionObserver(list => {
+  const come = list.filter(e => e.isIntersecting)
+  for (const { target } of come) { near.add(target); sight.unobserve(target) }
+  if (come.length) waiting.forEach(f => f())
+}, { rootMargin: '20%' })
+const aim = ({ canvas }: CanvasRenderingContext2D) => { far = canvas.isConnected && !near.has(canvas) && !canvas.closest('.dossier'); if (far) sight.observe(canvas) }
 /**
  * A sheet of stills or a real picture, or null as long as it is on its way. 'real/…' is a file of ours. 'yt:<video>' is
  * the picture YouTube shows for a video, 'yt:<video>:1' to 3 one of its frames, ':tall' and ':tall1' to 3 the same for
@@ -74,13 +87,19 @@ export const onArt = (f: () => void) => { waiting.add(f); return () => { waiting
  */
 function still(wish: string): Still | null {
   const { name, focus } = focusOf(wish), p = pics.get(name)
-  if (p !== undefined) return p
+  if (p !== undefined || far) return p ?? null
   pics.set(name, null)
-  const img = new Image(), [kind, video, shape = ''] = name.split(':'), tube = kind === 'yt', tall = shape.startsWith('tall'), real = tube || name.startsWith('real/')
-  if (tube) img.crossOrigin = 'anonymous'
-  img.onload = () => { pics.set(name, real ? grey(img, tube, tall, focus) : { src: img, w: img.naturalWidth, h: img.naturalHeight }); waiting.forEach(f => f()) }
-  img.onerror = () => setTimeout(() => pics.delete(name), 3000)      // then it is asked for again
-  img.src = tube ? `https://i.ytimg.com/vi/${video}/hq${shape.replace('tall', '') || 'default'}.jpg` : `/art/${name}.webp`      // 480 x 360, the largest size every video has; grey() takes the bars off
+  const [kind, video, shape = ''] = name.split(':'), tube = kind === 'yt', tall = shape.startsWith('tall'), real = tube || name.startsWith('real/'), no = shape.replace('tall', '') || 'default'
+  const load = (src: string, use: (img: HTMLImageElement) => Still | null, fail?: () => void) => {
+    const img = new Image()
+    if (tube) img.crossOrigin = 'anonymous'
+    img.onload = () => { const p = use(img); if (p) { pics.set(name, p); waiting.forEach(f => f()) } }
+    img.onerror = fail ?? null
+    img.src = src
+  }
+  // 480 x 360 is the size every video has, about 12 kB; grey() takes the bars off. 1280 x 720 comes only for a picture so large that this one would be stretched, and where a video has none, a tiny grey one.
+  if (!tube) load(`/art/${name}.webp`, img => (real ? grey(img, false, false, focus) : { src: img, w: img.naturalWidth, h: img.naturalHeight }), () => setTimeout(() => pics.delete(name), 3000))      // then it is asked for again
+  else load(`https://i.ytimg.com/vi/${video}/hq${no}.jpg`, img => { const p = grey(img, true, tall, focus); return { ...p, more: () => load(`https://i.ytimg.com/vi/${video}/maxres${no}.jpg`, big => (big.naturalWidth > 480 ? grey(big, true, tall, focus, p.cut) : null)) } }, () => setTimeout(() => pics.delete(name), 3000))
   return null
 }
 /** The sheet as an image, for whoever cuts something out of it. */
@@ -99,22 +118,20 @@ function look(name: string, cols: number, rows: number, n: number, zoom = 1, x =
   eye ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
   if (eye.canvas.width !== W || eye.canvas.height !== H) { eye.canvas.width = W; eye.canvas.height = H }
   const fw = p.w / cols, fh = p.h / rows, lift = Math.round(veil * 0.7), near = Math.max(1, zoom) * (1 + 0.05 * kick), { focus } = focusOf(name)
-  const put = (x: number, y: number, fit: number) => eye!.drawImage(p.src, x, y, W * fit, (H - lift) * fit, 0, lift, W, H - lift)
+  const put = (x: number, y: number, fit: number) => { if (fit < SHORT) { p.more?.(); p.more = undefined } eye!.drawImage(p.src, x, y, W * fit, (H - lift) * fit, 0, lift, W, H - lift) }
   eye.imageSmoothingQuality = 'high'; eye.clearRect(0, 0, W, H)
   if (focus && foot >= 0) {
-    const { x, y, fit, area: [l, t, r, b] } = crop(focus, p.w, p.h, W, H - lift, foot, near), soft = Math.min(W, H) * 0.2
+    const { x, y, fit } = crop(focus, p.w, p.h, W, H - lift, foot, near)
     put(x, y, fit)
-    // A card that is wider or higher than the picture, or than its part without words: it ends in the dark there, not at an edge.
-    for (const [end, u, v] of [[(l - x) / fit, 1, 0], [(r - x) / fit, -1, 0], [(t - y) / fit + lift, 0, 1], [(b - y) / fit + lift, 0, -1]]) if (u + v > 0 ? end > v * lift + 0.5 : end < (u ? W : H) - 0.5) {
-      const dark = eye.createLinearGradient(u && end, v && end, u && end + u * soft, v && end + v * soft)
-      dark.addColorStop(0, '#000'); dark.addColorStop(1, '#0000')
-      eye.fillStyle = dark; eye.fillRect(0, 0, W, H)
-    }
   } else {
     const fit = Math.min(fw / W, fh / (H - lift)) / near, at = Number(name.split(':')[3]) / 100, edge = (v: number, room: number, mid = 0.5) => Math.min(room, Math.max(0, room * mid + v))
     put((n % cols) * fw + edge(x * fw + (at ? at * fw - fw / 2 : 0), fw - W * fit), Math.floor(n / cols) * fh + edge(y * fh, fh - (H - lift) * fit, rows === 2 && cols === 2 && W > 1.7 * (H - lift) ? 0.15 : name.includes(':tall') ? 0.25 : 0.5), fit)
   }
-  return eye.getImageData(0, 0, W, H).data
+  const v = eye.getImageData(0, 0, W, H).data
+  // Each cell is set off from its neighbours, more in a small picture: eyes and mouths stay.
+  const edge = Math.min(W, H) < 160 ? 0.5 : 0.3
+  if (p.real) for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) { const q = v[i], up = y ? v[i - W * 4 + 1] : q; v[i + 1] = q; v[i] = q + edge * (2 * q - (x ? v[i - 3] : q) - up) }
+  return v
 }
 /** Turns brightness into cells. light: how much of it arrives at a cell. part: only this share of the cells, as a fixed pattern. row: how far a line is pushed aside. */
 function expose(v: Uint8ClampedArray | null, light: (x: number, y: number) => number, part = 1, row?: (y: number) => number) {
@@ -210,6 +227,7 @@ const SEA = 0.5      // where the water begins, in parts of the picture
 // Safari copies a sheet onto the page only at the end of a frame. Three acts in one canvas need three sheets, or all of them show the last one.
 const sheets = new WeakMap<HTMLCanvasElement, { ring: CanvasRenderingContext2D[]; n: number; img: ImageData; px: Uint32Array }>()
 function show(c: CanvasRenderingContext2D, w: number, h: number, color: string, grow = 1) {
+  far = false
   let s = sheets.get(c.canvas)
   if (s?.img.width !== W || s.img.height !== H) { const ring = [0, 1, 2].map(() => Object.assign(document.createElement('canvas'), { width: W, height: H }).getContext('2d')!), img = ring[0].createImageData(W, H); sheets.set(c.canvas, s = { ring, n: 0, img, px: new Uint32Array(img.data.buffer) }) }
   const hex = (v: string) => [1, 3, 5].map(i => parseInt(v.slice(i, i + 2), 16)), ink = [10, 10, 11], hue = hex(color), bone = hex('#f2efe8'), plain = color === '#f2efe8' ? 1 : 0.62
@@ -243,10 +261,10 @@ export function drawFilm(c: CanvasRenderingContext2D, id: string, ms: number, co
 /** The cover of a demo song in 96 x 54 units: it breathes with the sound, and its foot is dark, where the wave stands. live: how loud it is now, 0 to 1. */
 export function drawCover(c: CanvasRenderingContext2D, id: string, ms: number, dur: number, live: number, color: string, x: Extra = {}): void {
   const { w = 96, h = 54 } = x, k = fine(c), s = ms / 1000, beat = (s * SONGS[id].bpm) / 60, punch = live * hit(beat)
-  size(w * k, h * k); kick = x.kick ?? 0; veil = (x.veil ?? 0) * k
+  aim(c); size(w * k, h * k); kick = x.kick ?? 0; veil = (x.veil ?? 0) * k
   // Where the song drops, the picture jumps aside in blocks for a moment.
   const torn = live > 0.75 && beat % 4 < 0.4
-  expose(look(id, 1, 1, 0, 1.04 + 0.1 * (ms / dur) + 0.06 * punch), (_, y) => (0.6 + 0.35 * live + 0.5 * punch) * Math.min(1, Math.max(0.1, 1.9 - (y / H) * 1.9)), 1, torn ? y => (hash(Math.floor(y / 6 / k) + Math.floor(beat)) - 0.5) * 26 * k : undefined)
+  expose(look(id, 1, 1, 0, 1.04 + 0.1 * (ms / dur) + 0.06 * punch, 0, 0, 0), (_, y) => (0.6 + 0.35 * live + 0.5 * punch) * Math.min(1, Math.max(0.1, 1.9 - (y / H) * 1.9)), 1, torn ? y => (hash(Math.floor(y / 6 / k) + Math.floor(beat)) - 0.5) * 26 * k : undefined)
   show(c, w, h, color, x.grow)
   kick = veil = 0
 }
@@ -285,7 +303,7 @@ export function drawPoster(c: CanvasRenderingContext2D, id: string, color: strin
 
 /** One of the three stills of a question that has nothing to play, or with n null a real picture, in w x h units. The camera goes slowly closer; lit is the light on it. */
 export function drawStill(c: CanvasRenderingContext2D, name: string, n: number | null, w: number, h: number, ms: number, lit: number, color: string, grow = 1, punch = 0): void {
-  size(w, h); kick = punch; veil = 0
+  aim(c); size(w, h); kick = punch; veil = 0
   expose(look(name, n === null ? 1 : 3, 1, n ?? 0, 1.06 + 0.06 * Math.sin(ms / 2600), 0, 0, 0), even(0.5 + 0.6 * lit))
   show(c, w, h, color, grow)
   kick = 0
@@ -293,7 +311,7 @@ export function drawStill(c: CanvasRenderingContext2D, name: string, n: number |
 
 /** A line-up's act in w x h units, one cell each. lit: how far the light is up, 0 to 1. On the way up a beam crosses the stage. foot: rows at the lower edge that stay dark under its name. */
 export function drawAct(c: CanvasRenderingContext2D, act: number | string, w: number, h: number, lit: number, { foot = 0, veil: top = 0 }: { foot?: number; veil?: number } = {}): void {
-  size(w, h); veil = top; kick = 0
+  aim(c); size(w, h); veil = top; kick = 0
   const beam = lit * 1.6 - 0.3
   expose(typeof act === 'string' ? look(act, 1, 1, 0, 1 + 0.08 * lit, 0, -0.12, foot) : look(act > 7 ? 'acts2' : 'acts', 4, 2, act % 8, 1 + 0.08 * lit, 0, -0.12), (x, y) => ((typeof act === 'string' ? 0.55 + 0.6 * lit : 0.55 + 0.75 * lit) + (lit < 1 ? 1.2 * Math.exp(-(((x / w - beam) / 0.16) ** 2)) : 0)) * (foot ? 1 - 0.94 * Math.min(1, Math.max(0, (y - h + foot * 1.5) / (foot * 0.6))) : 1))
   show(c, w, h, '#f2efe8')

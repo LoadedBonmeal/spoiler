@@ -42,8 +42,6 @@
 @media print {
   @page { size: A4; margin: 10mm; }
   html:has(.dossier), html:has(.dossier) body { background: #fff; color-scheme: light; }   /* else the black scene prints behind the ink and in the margins */
-  body:has(.dossier) .wall-fit > .wall, body:has(.dossier) .stack-fit > .stack { display: none; }
-  .wall-fit { position: static; height: auto !important; width: auto !important; overflow: visible; }
   .dossier { position: absolute; inset: 0; width: 100%; height: auto; max-height: none; padding: 0; overflow: visible; background: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .dossier::backdrop { display: none; }
   .d-sheet, .d-quality { margin-top: 0; padding-top: 18px; } .dossier .mo, .dossier .re, .dossier .cells { --tile: #e4e1da; }

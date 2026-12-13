@@ -16,11 +16,10 @@
 /* The clock and the bar stay in view while the tree grows. */
 @media (max-width: 1099px) { .night .night-tree svg { max-height: 36dvh; } } @media (max-width: 699px) { .night .night-tree svg { max-height: 27dvh; } }
 @media (min-width: 700px) and (max-width: 1099px) { .night { grid-template-columns: 3fr 2fr; gap: 12px 24px; } .night > :is(.night-t, .night-q, .night-time, .night-end) { grid-column: 1 / -1; } .night-t { font-size: 48px; } .night-main { grid-row: span 2; } .night-n { align-self: end; } }
-/* The chart keeps the proportions of the wall, a third larger. */
 .wall .night { position: absolute; display: block; padding: 0; overflow: hidden; }
 .wall .night > * { position: absolute; left: 0; right: 0; }
 .wall .night-t { top: 44px; font-size: 112px; } .wall .night-q { top: 168px; font-size: 32px; }
-.wall .night-main { left: 48px; right: auto; top: 252px; width: 864px; transform: scale(1.36); transform-origin: 0 0; }
+.wall .night-main { left: 72px; right: auto; top: 236px; width: 1160px; height: 540px; } .wall .night-main .chart { grid-template-columns: minmax(0, 1fr) 40px 290px; } .wall .night-main > .mo { width: 864px; transform: scale(1.36); transform-origin: 0 0; }
 .wall .night-tree { left: 1300px; right: auto; top: 270px; width: 552px; } .wall .night-tree svg { height: 460px; }
 .wall .night-n { top: 812px; gap: 140px; font-size: 24px; } .wall .night-n b { font-size: 150px; line-height: .85; }
 .wall .night-time { left: 156px; right: 156px; margin: 0; bottom: 36px; gap: 8px; } .wall .night-time i { height: 16px; }

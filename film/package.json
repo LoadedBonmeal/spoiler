@@ -1,0 +1,24 @@
+{
+  "name": "spoiler-film",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@remotion/cli": "4.0.549",
+    "@remotion/media": "4.0.549",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.549"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "playwright-core": "1.66.0",
+    "typescript": "7.0.2"
+  },
+  "scripts": {
+    "record": "node tools/record.mjs",
+    "sound": "node tools/sound.mjs",
+    "film": "r() { node tools/sound.mjs && for n in film short; do remotion render src/index.tsx $n-$1 out/spoiler-$n-$1-v2.mp4 --concurrency=6 && python3 tools/sheet.py out/spoiler-$n-$1-v2.mp4 out/sheet-$n-$1-v2.png 2 12 240 || return 1; done; ffmpeg -v error -y -i out/spoiler-film-$1-v2.mp4 -vf scale=1280:-2 -crf 25 -preset slow -c:a aac -b:a 160k -movflags +faststart out/spoiler-film-$1-phone-v2.mp4; }; r",
+    "studio": "remotion studio src/index.tsx",
+    "check": "tsc -p ."
+  }
+}

@@ -36,8 +36,12 @@
 @keyframes m-wait { 0% { opacity: 1; } 34% { opacity: .25; } }
 
 /* What carries a view-transition-name starting with pic travels; the page around it only changes over. */
-::view-transition-group(pic) { animation-duration: var(--d-base); animation-timing-function: var(--e-out); z-index: 1; }
-::view-transition-old(pic), ::view-transition-new(pic) { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; animation-duration: var(--d-fast); }
+html[data-dir=pic]::view-transition-group(pic) { animation-duration: var(--d-base); animation-timing-function: var(--e-out); z-index: 1; }
+html[data-dir=pic]::view-transition-old(pic), html[data-dir=pic]::view-transition-new(pic) { width: 100%; height: 100%; object-fit: cover; clip-path: inset(0); image-rendering: pixelated; animation: none; mix-blend-mode: normal; }      /* the old one lies under the new one until that is drawn */
+/* print(): the new page over the old one, top first. */
+html[data-dir=print][data-dir]::view-transition-old(root) { animation: none; }
+html[data-dir=print][data-dir]::view-transition-new(root) { animation: m-ground 420ms steps(16) both; }
+@keyframes m-ground { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
 /* What was earned, on its way to the number in the bar. */
 .m-fly { position: fixed; z-index: 95; left: 0; top: 0; display: flex; align-items: center; gap: 6px; font: 400 28px/1 var(--display); color: var(--go); pointer-events: none; white-space: nowrap; }
 

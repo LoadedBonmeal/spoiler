@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from 'react'
-import { count, leader, markOf, NAME, pct, SURE, type Lang, type Market, type Me, type MyCall, type MyTake, type Outcome, type Snapshot } from '../shared/game.ts'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
+import { backing, count, markOf, NAME, pct, SURE, type Lang, type Market, type Me, type MyCall, type MyTake, type Outcome, type Snapshot } from '../shared/game.ts'
 import { AGES, LEVELS, moment, PAY, pictureOf, TYPES, type Seg, type Take } from '../shared/pulse.ts'
 import { CHANGE, WHY } from '../shared/tags.ts'
 import { useI18n, type I18n, type Key } from './i18n.ts'
-import { Decrypt, Slab, still, Win } from './kit.tsx'
+import { Decrypt, setScene, Slab, still, Win } from './kit.tsx'
 import { picture } from './living.ts'
-import { fly, travel, useIn } from './motion.ts'
-import { go } from './nav.ts'
+import { fly, print, travel, useIn } from './motion.ts'
+import { buzz, go, Pager, Sheet, slide } from './native.tsx'
 import { api, store, useCode, useFan, useLive, uuid, type Code } from './net.ts'
-import { Block, Heat, LangToggle, lastRound, LiveQr, Num, partsOf, Pct, Photos, Piece, slipNo, useRoll, useSpec } from './parts.tsx'
+import { Block, Heat, LangToggle, lastRound, LiveQr, Num, partsOf, Pct, Photos, Piece, Slip, slipNo, useRoll, useSpec, type Pic } from './parts.tsx'
 import { partner } from './partners.ts'
 import { loadOf, Player, warm } from './player.tsx'
 import './room.css'
@@ -30,8 +31,8 @@ const todo = (markets: Market[], me: Me) => {
 }
 const lastCall = (m: Market, me: Me | null) => me?.calls.filter(c => c.market === m.id).at(-1)
 const nameOf = (m: Market, id: string | null | undefined, lang: Lang) => m.outcomes.find(o => o.id === id)?.name[lang] ?? ''
-/** Posters and upright videos: their pictures stand side by side, never in wide strips. */
-const upright = (m: Market) => m.kind === 'poster' || m.outcomes.every(o => o.media?.tall)
+/** The option most fans chose, or the one that won. */
+const ahead = (m: Market) => m.outcomes.find(o => o.id === m.winner) ?? m.outcomes.reduce((a, o) => (o.backers > a.backers ? o : a))
 /** „Te-ai” never breaks after its hyphen: a word joiner stands on both sides. */
 const tie = (s: string) => s.replace(/(?<=\p{L})-(?=\p{L})/gu, '\u2060-\u2060')
 /** What a test has paid in all. */
@@ -40,19 +41,35 @@ type Act = (action: string, body: object) => Promise<Me>
 
 type Tab = 'tests' | 'mine' | 'crowd'
 const TABS: [Tab, Key][] = [['tests', 'f_tests'], ['mine', 'f_mine'], ['crowd', 'f_lume']]
-/** What the sheet opens with: a test, the option that was tapped, or only the question why. */
-interface Pick { m: string; o?: string; why?: boolean }
-/** The large picture of the screen that is on top: pictures travel from it and to it. */
-const onTop = () => document.querySelector<HTMLElement>('dialog[open] .f-pic, .receipt .f-pic')
+/** The large picture of the sheet: the one that was picked travels to it. */
+/** A long question is set smaller on a phone: three lines, and the list below it still shows. */
+const long = (m: Market, lang: Lang) => (m.question[lang].length > 36 ? 'is-long' : undefined)
+const onTop = () => document.querySelector<HTMLElement>('.f-step .f-pic')
+
+/** One step in the history for everything that lies on top of the page, a test or a ticket. So the phone's back gesture closes what is on top, and only then the room. */
+function useSteps(deep: number, close: () => void) {
+  const shut = useRef(close), at = useRef(0)
+  shut.current = close
+  useEffect(() => {
+    while (at.current < deep) history.pushState({ ...history.state, sheet: ++at.current }, '')
+    const more = at.current - deep
+    if (more > 0) { at.current = deep; history.go(-more) }
+  }, [deep])
+  useEffect(() => {
+    const back = () => { const n: number = history.state?.sheet ?? 0, closes = n < at.current; at.current = n; if (closes) shut.current() }
+    addEventListener('popstate', back)
+    return () => removeEventListener('popstate', back)
+  }, [])
+}
 
 export function Fan({ arena }: { arena: string }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const [tab, setTab] = useState<Tab>('tests')
   const [deep, setDeep] = useState(false)      // the full feed starts when the crowd is opened, and stays
   const { snap, online, missing } = useLive(arena, deep ? 'stage' : 'fan')
   const { me, state, refresh, start, act } = useFan(arena)
   const [focus, setFocus] = useState<string | null>(null)      // the test on the card. Null: whatever comes next
-  const [pick, setPick] = useState<Pick | null>(null)
+  const [pick, setPick] = useState<{ m: string; o?: string; n: number } | null>(null), [up, setUp] = useState(false)      // the test in the sheet, with the option that was tapped. It stays there until the sheet is down
   const [receipt, setReceipt] = useState<{ id: string; was?: number } | null>(null)      // was: what this test had paid before, if it has just been answered
 
   // A closed question, a new round or a friend's first call changes my Pulse: fetch again.
@@ -78,75 +95,88 @@ export function Fan({ arena }: { arena: string }) {
   const isNew = useRef(!store.get(`fan:${arena}`)).current
   const card = markets.find(m => m.id === focus) ?? (me ? queue[0] ?? called.at(-1) ?? markets[0] : isNew ? markets.find(m => m.status === 'open' && !m.early) : undefined), held = (me && card?.id) ?? null
   useEffect(() => { setFocus(held) }, [held])
-  // The light behind the page is the question on the receipt or the card, or the last one this fan has called. Before that it has no colour.
-  const lit = markets.find(m => m.outcomes.some(o => o.id === receipt?.id)) ?? (card?.status === 'open' && !isSealed(card, me) ? card : called.at(-1))
-  useLight(lit, !!lit, 0.5)
+  const all = markets.flatMap(m => m.outcomes.map(o => ({ m, o })))
+  const picked = markets.find(m => m.id === pick?.m), mine = me?.calls.find(c => c.outcome === receipt?.id), shown = mine && all.find(x => x.o.id === receipt?.id)
+  // The light behind the page is the question on the ticket or the card, or the last one this fan has called. Before that it has no colour.
+  const lit = shown?.m ?? (card?.status === 'open' && !isSealed(card, me) ? card : called.at(-1))
+  useLight(lit, !!lit, 0.85)
+  useLayoutEffect(() => { setScene(shown ? 'spoiled' : 'sealed'); return () => setScene('sealed') }, [!shown])   // eslint-disable-line
 
-  const top = useRef<HTMLElement>(null), sheet = useRef(false)
-  // The sheet is gone and the focus with it: it goes to what stands there now.
-  useEffect(() => { if (sheet.current && !pick) document.querySelector<HTMLElement>('.receipt, .test')?.focus({ preventScroll: true }); sheet.current = !!pick }, [pick])
-  if (missing || state === 'missing' || state === 'full') return <Notice title={t(state === 'full' ? 'errFull' : 'unknown')} button={t('allRooms')} onClick={() => go('/')} />
+  // Every tab is where it was left, like the pages of an app.
+  const top = useRef<HTMLElement>(null), left = useRef<Partial<Record<Tab, number>>>({}), seen = useRef(new Set<Tab>(['tests'])), taps = useRef(0)
+  const turn = (id: string | null) => { if (id && !shown) left.current[tab] = scrollY; setReceipt(id ? { id } : null); requestAnimationFrame(() => scrollTo(0, id ? 0 : left.current[tab] ?? 0)) }
+  useSteps(+up + +!!shown, () => (up ? setUp(false) : turn(null)))
+  if (missing || state === 'missing' || state === 'full') return <Notice title={t(state === 'full' ? 'errFull' : 'unknown')} button={t('allRooms')} onClick={() => go('/', 'back')} />
   if (state === 'reset') {
-    return <Notice title={t('newRound')} sub={t('f_round')} button={t('startAgain')} onClick={() => { setReceipt(null); setPick(null); setFocus(null); setTab('tests'); void start() }} />
+    return <Notice title={t('newRound')} sub={t('f_round')} button={t('startAgain')} onClick={() => { setReceipt(null); setPick(null); setUp(false); setFocus(null); setTab('tests'); void start() }} />
   }
   if (state === 'bot') return <Notice title={t('bot')} sub={t('botSub')} button={t('retry')} onClick={start} />
   if (state === 'CODE_OLD' || state === 'CODE_USED' || state === 'NEED_CODE') return <Gate why={state} />
   if (state === 'error') return <Notice title={t('failed')} button={t('retry')} onClick={start} />
 
-  const look = partner(arena), all = markets.flatMap(m => m.outcomes.map(o => ({ m, o })))
-  const picked = markets.find(m => m.id === pick?.m), mine = me?.calls.find(c => c.outcome === receipt?.id), shown = mine && all.find(x => x.o.id === receipt?.id)
-  const turn = (id: string | null) => { setReceipt(id ? { id } : null); scrollTo(0, 0) }
-  const show = (x: Tab) => { if (tab === x && !shown) return; if (x === 'crowd') setDeep(true); setReceipt(null); setTab(x); scrollTo(0, 0) }
+  const look = partner(arena)
+  const move = (dir: 'push' | 'back', id: string | null) => slide(dir, () => flushSync(() => turn(id)))
+  const show = (x: Tab) => {
+    if (tab === x && !shown) return scrollTo({ top: 0, behavior: still() ? 'auto' : 'smooth' })
+    if (!shown) left.current[tab] = scrollY
+    if (x === 'crowd') setDeep(true)
+    seen.current.add(x)
+    slide('tab', () => { flushSync(() => { setReceipt(null); setTab(x) }); scrollTo(0, left.current[x] ?? 0) })
+  }
   /** Puts a test on the card. The picture of its line becomes the card's first one. */
   const open = (m: Market, from?: HTMLElement | null) => {
     travel(from, () => { setTab('tests'); setReceipt(null); setFocus(m.id); scrollTo(0, 0) }, () => top.current?.querySelector<HTMLElement>('.tile-pic'))
     top.current?.focus({ preventScroll: true })
   }
-  // Opens inside the tap itself, or an iPhone stays silent. A question with nothing to play is answered on its card.
-  const next = (m: Market) => { if (m.kind === 'plain') return open(m); setReceipt(null); setTab('tests'); setFocus(m.id); setPick({ m: m.id }) }
+  // Opens inside the tap itself, or an iPhone stays silent.
+  const play = (m: Market, o?: string) => { setFocus(m.id); setPick({ m: m.id, o, n: ++taps.current }); setUp(true) }
+  // A question with nothing to play is answered on its card. The ticket waits below the next test.
+  const next = (m: Market) => (m.kind === 'plain' ? print(() => open(m)) : play(m))
+  const page = (x: Tab, what: ReactNode) => <div key={x} className="f-page" hidden={!!shown || tab !== x}>{what}</div>
 
   return (
-    <div className={`fan ${shown ? 'on-slip' : `on-${tab}`}`}>
-      <header className="f-bar">
-        {shown ? <button type="button" className="f-home" aria-label={t('back')} onClick={() => turn(null)}>←</button>
-          : look || history.length > 1 ? <button type="button" className="f-home" aria-label={t('allRooms')} onClick={() => go('/')}>←</button> : <span />}
+    <div className={`fan ${shown ? 'on-slip' : `on-${tab}`} ${up ? 'is-under' : ''}`}>
+      <header className="f-bar" data-scene="sealed" data-stay>
+        {shown ? <button type="button" className="f-home" aria-label={t('back')} onClick={() => move('back', null)}>←</button>
+          : look || history.length > 1 ? <button type="button" className="f-home" aria-label={t('allRooms')} onClick={() => go('/', 'back')}>←</button> : <span />}
         {look ? <img className="f-logo" src={look.logo} alt={look.name} /> : <span className="f-logo display">{NAME}</span>}
-        {me ? <Wallet me={me} onClick={() => show('mine')} /> : <span />}
+        <span className="f-end"><LangToggle />{me && <Wallet me={me} onClick={() => show('mine')} />}</span>
       </header>
       {!online && <p className="f-offline" role="status">{t('reconnecting')}</p>}
-      {!shown && <nav className="f-tabs">{TABS.map(([x, k]) => <button key={x} type="button" aria-current={tab === x ? 'page' : undefined} onClick={() => show(x)}>{t(k)}</button>)}</nav>}
+      {!shown && <nav className="f-tabs" data-scene="sealed" data-stay>{TABS.map(([x, k]) => <button key={x} type="button" aria-current={tab === x ? 'page' : undefined} onClick={() => show(x)}>{t(k)}</button>)}</nav>}
 
-      {shown && me ? (
-        <Receipt key={shown.o.id} me={me} call={mine} m={shown.m} o={shown.o} was={receipt!.was} arena={arena} next={queue[0]} onNext={next} onCrowd={() => show('crowd')} onWhy={() => setPick({ m: shown.m.id, o: shown.o.id, why: true })} />
-      ) : tab === 'mine' ? (
-        <Mine me={me} arena={arena} act={act} refresh={refresh} all={all} onOpen={turn} onWhy={(m, o) => setPick({ m, o, why: true })} onStart={next} />
-      ) : tab === 'crowd' && snap ? (
-        <Crowd snap={snap} markets={markets} me={me} room={arena} next={queue[0]} onNext={next} />
-      ) : (
+      {page('tests', (
         <main className="f-two">
-          {card ? <Card ref={top} m={card} me={me} room={arena} next={queue.find(m => m !== card)} act={act} onPlay={o => setPick({ m: card.id, o })} onSlip={turn} onNext={next} onCrowd={() => show('crowd')} /> : <p className="empty">{t('loading')}</p>}
+          {card ? <Card ref={top} m={card} me={me} room={arena} next={queue.find(m => m !== card)} act={act} onPlay={o => play(card, o)} onSlip={id => move('push', id)} onNext={next} onCrowd={() => show('crowd')} /> : <p className="empty">{t('loading')}</p>}
           {me && <More markets={markets.filter(m => m !== card)} me={me} room={arena} past={past} act={act} onOpen={open} all={markets} />}
         </main>
+      ))}
+      {seen.current.has('mine') && page('mine', <Mine me={me} arena={arena} act={act} refresh={refresh} all={all} onOpen={id => move('push', id)} onStart={next} />)}
+      {seen.current.has('crowd') && snap && page('crowd', <Crowd snap={snap} markets={markets} me={me} room={arena} onAnswer={m => (m.kind === 'plain' ? open(m) : play(m))} />)}
+      {shown && me && (
+        <Receipt key={shown.o.id} me={me} call={mine} m={shown.m} o={shown.o} was={receipt!.was} arena={arena} act={act} online={online} next={queue[0]} onNext={next} onCrowd={() => show('crowd')} />
       )}
 
-      {picked && me && (
-        <Sheet key={`${picked.id} ${pick!.o}`} m={picked} first={pick!.o} why={pick!.why} me={me} room={arena} online={online} act={act}
-          onClose={() => setPick(null)}
-          onDone={(id, was) => travel(onTop(), () => { setPick(null); setFocus(null); setReceipt({ id, was }); scrollTo(0, 0) }, onTop)} />
-      )}
+      <div className="f-over" data-scene="sealed">
+        {picked && me && (
+          <Sheet open={up} own={false} label={picked.question[lang]} onClose={() => setUp(false)}>
+            <Test key={pick!.n} m={picked} first={pick!.o} me={me} room={arena} online={online} act={act} onClose={() => setUp(false)}
+              onDone={(id, was) => print(() => { setPick(null); setUp(false); setFocus(null); setReceipt({ id, was }); scrollTo(0, 0) })} />
+          </Sheet>
+        )}
+      </div>
     </div>
   )
 }
 
-/** The tests that are not on the card: what is left to do, and behind a line what is done. */
+/** The tests that are not on the card: first what is left to do, then what is done. */
 function More({ markets, me, room, past, act, onOpen, all }: { markets: Market[]; me: Me; room: string; past: Set<string>; act: Act; onOpen: (m: Market, from: HTMLElement | null) => void; all: Market[] }) {
-  const { t } = useI18n(), first = todo(markets, me), locked = markets.filter(m => isLocked(m, me)), done = markets.filter(m => !first.includes(m) && !locked.includes(m)).sort((a, b) => +past.has(a.id) - +past.has(b.id))
-  const line = (m: Market) => <Line key={m.id} m={m} me={me} room={room} onOpen={onOpen} />, list = useIn<HTMLDivElement>()
+  const { t } = useI18n(), first = todo(markets, me), list = useIn<HTMLDivElement>()
+  const place = (m: Market) => (first.includes(m) ? first.indexOf(m) : isLocked(m, me) ? 100 : past.has(m.id) ? 300 : 200)
   return (
     <aside className="f-more">
-      {first.length + locked.length > 0 && <><h2>{t('fan_more')}</h2><div ref={list} className="f-lines m-rise">{[...first, ...locked].map(line)}</div></>}
+      {markets.length > 0 && <><h2>{t('fan_more')}</h2><div ref={list} className="f-lines m-rise">{[...markets].sort((a, b) => place(a) - place(b)).map(m => <Line key={m.id} m={m} me={me} room={room} onOpen={onOpen} />)}</div></>}
       {!me.seg && (me.calls.length > 0 || Object.keys(me.takes).length > 0) && <Segment act={act} />}
-      {done.length > 0 && <Drawer title={t('f_done', { n: done.length })} open={!first.length}><div className="f-lines">{done.map(line)}</div></Drawer>}
       <Photos markets={all} />
     </aside>
   )
@@ -174,7 +204,7 @@ function Gate({ why }: { why: keyof typeof SIGN }) {
       <LiveQr now={null} url="" title={t('sealed')} />
       <Decrypt as="h1" text={t(title)} mode="idle" />
       <p>{t(sub)}</p>
-      <Slab kind="go" onClick={() => go('/')}>{t('allRooms')}</Slab>
+      <Slab kind="go" onClick={() => go('/', 'back')}>{t('allRooms')}</Slab>
     </main>
   )
 }
@@ -285,29 +315,29 @@ function Votes({ m }: { m: Market }) {
 }
 
 /**
- * The options of a question as large pictures, each with its letter and its name. They move one after the other, and the one
- * under the finger at once. stack: one above the other, as wide as the page. An option with nothing to look at is a line.
+ * The options of a question side by side, each a picture in its colour with its letter, and its name below. They move one after the other, and the
+ * one under the finger at once. An option with nothing to look at is a line.
  */
-function Tiles({ m, room, stack, off, shares, tag, onTap }: { m: Market; room: string; stack?: boolean; off?: (o: Outcome) => boolean; shares?: boolean; tag?: (o: Outcome) => string | null; onTap: (o: Outcome, pic: HTMLElement | null) => void }) {
-  const { lang } = useI18n(), pics = m.outcomes.filter(o => hasPic(m, o)), closed = m.status === 'resolved'
+function Tiles({ m, room, off, shares, tag, onTap }: { m: Market; room: string; off?: (o: Outcome) => boolean; shares?: boolean; tag?: (o: Outcome) => string | null; onTap: (o: Outcome) => void }) {
+  const { lang } = useI18n(), pics = m.outcomes.filter(o => hasPic(m, o)), closed = m.status === 'resolved', list = useIn<HTMLDivElement>()
   const tile = (o: Outcome, i: number) => {
     const pic = pics.includes(o), [first, second] = m.kind === 'plain' || !pic ? [o.name[lang], o.note[lang]] : [partsOf(m, o, lang)[0], ''], says = tag?.(o)
     return (
-      <button key={o.id} type="button" disabled={off?.(o)} onClick={e => onTap(o, e.currentTarget.querySelector<HTMLElement>('.tile-pic'))} className={`${pic ? 'tile' : 'tile is-line'} ${closed ? (o.id === m.winner ? 'won' : 'lost') : ''}`}>
+      <button key={o.id} type="button" disabled={off?.(o)} onClick={() => onTap(o)} className={`${pic ? 'tile' : 'tile is-line'} ${closed ? (o.id === m.winner ? 'won' : 'lost') : ''}`}>
         {pic && <span className="tile-pic"><Piece m={m} o={o} room={room} at={i} of={closed ? +(o.id === m.winner) : pics.length} /></span>}
         <Block l={o.letter} />
         <span className="tile-name"><b className={`display ${/\S{11}/.test(first) ? 'is-long' : ''}`}>{first}</b>{second && <small>{second}</small>}</span>
         {says && <span className="tag">{says}</span>}
-        {shares ? <span className="tile-pct display"><Pct p={o.p} /></span> : !pic && !off?.(o) && <i aria-hidden="true">→</i>}
+        {shares ? <span className="tile-pct display"><Pct p={backing(m, o)} /></span> : !pic && !off?.(o) && <i aria-hidden="true">→</i>}
       </button>
     )
   }
-  return <div className={`tiles of-${pics.length} ${stack ? 'is-stack' : ''} ${upright(m) ? 'is-poster' : ''}`} data-row>{m.outcomes.map(tile)}</div>
+  return <div ref={list} className={`tiles m-rise of-${pics.length}`} data-row>{m.outcomes.map(tile)}</div>
 }
 
 /**
- * The one test of the page: its question, its options as moving pictures, one sentence and one thing to do.
- * After the choice the crowd's shares stand under the pictures.
+ * The one test of the page in its window: the question, its three pictures, one sentence and one thing to do.
+ * After the choice the crowd's shares stand on the pictures.
  */
 function Card({ ref, m, me, room, next, act, onPlay, onSlip, onNext, onCrowd }: { ref: RefObject<HTMLElement | null>; m: Market; me: Me | null; room: string; next?: Market; act: Act; onPlay: (id?: string) => void; onSlip: (id: string) => void; onNext: (m: Market) => void; onCrowd: () => void }) {
   const { t, lang } = useI18n()
@@ -322,15 +352,11 @@ function Card({ ref, m, me, room, next, act, onPlay, onSlip, onNext, onCrowd }: 
   const calls = me?.calls.filter(c => c.market === m.id) ?? [], mark = me && markOf(m, me), host = me?.host
   const says = closed ? (mark ? t(mark === 'first' ? 'f_mark_first' : 'f_mark_right') : calls.length ? t('f_lost', { x: nameOf(m, m.winner, lang) }) : t('satOut'))
     : !sealed ? '' : host && !me.calls.length ? (host.call ? t('f_host', { h: host.handle, x: host.call.name[lang] }) : t('invitedPlain', { h: host.handle })) : plain ? t('f_tap_answer') : m.context[lang]
-  const tap = (o: Outcome, pic: HTMLElement | null) => {
-    if (closed || !sealed) return onSlip(calls.find(c => c.outcome === o.id)!.outcome)
-    if (plain) travel(pic, () => onPlay(o.id), onTop); else onPlay(o.id)
-  }
   return (
-    <section ref={ref} tabIndex={-1} className="test" aria-labelledby="test-q">
-      <h1 id="test-q"><Decrypt key={m.id + lang} text={m.question[lang]} /></h1>
-      {locked ? <div className="tiles is-locked" aria-hidden="true">{m.outcomes.map(o => <span key={o.letter} className="tile"><Block l={o.letter} /></span>)}</div>
-        : <Tiles key={m.id} m={m} room={room} stack={plain} shares={!sealed} onTap={tap} off={o => !me || (!sealed && !calls.some(c => c.outcome === o.id))}
+    <section ref={ref} tabIndex={-1} className={`test ${sealed && !plain ? 'sealed' : ''}`} data-scene={closed ? 'spoiled' : undefined} aria-labelledby="test-q">
+      <h1 id="test-q" className={long(m, lang)}><Decrypt key={m.id + lang} text={m.question[lang]} /></h1>
+      {locked ? <div className="tiles of-3 is-locked" aria-hidden="true">{m.outcomes.map(o => <span key={o.letter} className="tile"><span className="tile-pic" /><Block l={o.letter} /></span>)}</div>
+        : <Tiles key={m.id} m={m} room={room} shares={!sealed} onTap={o => (sealed ? onPlay(o.id) : onSlip(o.id))} off={o => !me || (!sealed && !calls.some(c => c.outcome === o.id))}
             tag={o => (o.id === m.winner ? `✓ ${t('winner')}` : calls.some(c => c.outcome === o.id) ? t('yourCall') : null)} />}
       {!sealed && <Votes m={m} />}
       {locked ? <Locked me={me} act={act} /> : says && <p className="says">{says}</p>}
@@ -367,7 +393,7 @@ function Line({ m, me, room, onOpen }: { m: Market; me: Me; room: string; onOpen
   const o = m.outcomes.find(o => o.id === (m.winner ?? calls.at(-1)?.outcome)) ?? m.outcomes[0], today = !closed && me.calls.length > 0 && me.daily.market === m.id && !me.daily.done
   const state = locked ? t('p_locked') : mark ? t(mark === 'first' ? 'f_mark_first' : 'f_mark_right') : closed ? t('fan_won', { x: o.name[lang] }) : calls.length ? t('f_chose', { x: o.name[lang] }) : m.kind === 'plain' ? '' : loadText(m, t)
   return (
-    <button type="button" className="f-line" onClick={e => onOpen(m, calls.length || closed || locked ? null : e.currentTarget.querySelector<HTMLElement>('.f-thumb'))}>
+    <button type="button" className="f-line" data-scene={closed ? 'spoiled' : undefined} onClick={e => onOpen(m, calls.length || closed || locked ? null : e.currentTarget.querySelector<HTMLElement>('.f-thumb'))}>
       <span className="f-thumb">{locked ? <Block l={null} /> : <Piece m={m} o={o} room={room} of={+!closed && +!calls.length} />}</span>
       <span><b className="display">{tie(m.question[lang])}</b>{(state || today) && <small>{calls.length > 0 && !closed && <Block l={o.letter} size={18} />}{state}{today && <em>{state && ' '}+{PAY.daily}</em>}</small>}</span>
     </button>
@@ -400,30 +426,45 @@ function Locked({ me, act }: { me: Me | null; act: Act }) {
 // ------------------------------------------------------------- the crowd
 
 /** A share as twenty cells that assemble from the left, and its number. */
-function Share({ o, after = 0 }: { o: Outcome; after?: number }) {
-  return <span className="f-share"><span ref={useIn<HTMLSpanElement>(o.id)} className="m-cells" style={{ '--after': `${after}ms`, '--n': 20 } as CSSProperties}><Cells p={o.p} l={o.letter} /></span><b className="display"><Pct p={o.p} /></b></span>
+function Share({ o, p, after = 0 }: { o: Outcome; p: number; after?: number }) {
+  return <span className="f-share"><span ref={useIn<HTMLSpanElement>(o.id)} className="m-cells" style={{ '--after': `${after}ms`, '--n': 20 } as CSSProperties}><Cells p={p} l={o.letter} /></span><b className="display"><Pct p={p} /></b></span>
 }
 
-/** What the crowd says about one question this fan has answered, and behind lines that open: who brought whom, who knew first, who listens best. */
-function Crowd({ snap, markets, me, room, next, onNext }: { snap: Snapshot; markets: Market[]; me: Me | null; room: string; next?: Market; onNext: (m: Market) => void }) {
-  const { t, lang } = useI18n()
-  const [pick, setPick] = useState<string | null>(null)
-  const no = (m: Market) => lastCall(m, me)?.no ?? (lastRound(m) ? -1 : 0)
-  const seen = markets.filter(m => !isSealed(m, me)).sort((a, b) => no(b) - no(a)), at = Math.max(0, seen.findIndex(m => m.id === pick))
-  const m: Market | undefined = me?.calls.length || seen.some(m => !lastRound(m)) ? seen[at] : undefined      // last round alone says nothing about tonight
+/** One question of the crowd: three shares, who they rest on and one sentence. Sealed until this fan has answered it. */
+function Shares({ m, me, room, onAnswer }: { m: Market; me: Me | null; room: string; onAnswer: (m: Market) => void }) {
+  const { t, lang } = useI18n(), sealed = isSealed(m, me) || isLocked(m, me), vote = lastCall(m, me), lead = ahead(m), x = lead.name[lang]
+  return (
+    <section className="test">
+      <h1 className={long(m, lang)}><Decrypt key={m.id + lang} text={m.question[lang]} /></h1>
+      <ul className="shares" data-row>{m.outcomes.map((o, i) => (
+        <li key={o.letter} className={!sealed && o === lead ? 'is-lead' : ''}>
+          <span className="f-thumb">{isLocked(m, me) ? <Block l={null} /> : <Piece m={m} o={o} room={room} of={+(!sealed && o === lead)} />}</span><b className="display">{isLocked(m, me) ? o.letter : o.name[lang]}</b>
+          {sealed ? <span className="f-sealed" aria-hidden="true" /> : <Share o={o} p={backing(m, o)} after={i * 80} />}
+        </li>
+      ))}</ul>
+      {sealed ? isLocked(m, me) ? <p className="says">{t('p_locked')}</p> : <Slab kind="go" onClick={() => onAnswer(m)}>{t('f_first')}</Slab> : (
+        <>
+          <Votes m={m} />
+          <p className="says">{m.winner ? t('fan_won', { x }) : !vote ? t('fan_leads', { x }) : vote.outcome === lead.id ? t('fan_leadsYou', { x }) : t('fan_leadsNot', { x, y: nameOf(m, vote.outcome, lang) })}</p>
+        </>
+      )}
+    </section>
+  )
+}
+
+/** What the crowd says, one question per page: a swipe or ‹ › goes to the next. Below, behind lines that open: who brought whom, who knew first, who listens best. */
+function Crowd({ snap, markets, me, room, onAnswer }: { snap: Snapshot; markets: Market[]; me: Me | null; room: string; onAnswer: (m: Market) => void }) {
+  const { t, lang } = useI18n(), [pick, setPick] = useState<string | null>(null)
+  const no = (m: Market) => (isSealed(m, me) ? -2 : lastCall(m, me)?.no ?? (lastRound(m) ? -1 : 0))      // my newest answer first, what is still sealed last
+  const order = [...markets].sort((a, b) => no(b) - no(a)), n = order.length, at = Math.max(0, order.findIndex(m => m.id === pick))
   const full = !snap.kpi.fans || snap.tree.length > 0      // the light feed leaves these lists empty
-  const vote = m && lastCall(m, me), lead = m && leader(m), name = lead?.name[lang] ?? ''
-  const step = (d: number) => <button type="button" aria-label={t(d < 0 ? 'fan_prev' : 'fan_next')} onClick={() => setPick(seen[(at + d + seen.length) % seen.length].id)}>{d < 0 ? '‹' : '›'}</button>
+  const to = (i: number) => setPick(order[(i + n) % n].id), step = (d: number) => <button type="button" aria-label={t(d < 0 ? 'fan_prev' : 'fan_next')} onClick={() => to(at + d)}>{d < 0 ? '‹' : '›'}</button>
   return (
     <main className="f-two">
-      <section className="test">
-        <h1><Decrypt key={(m?.id ?? '') + lang} text={m ? m.question[lang] : t('callFirst')} /></h1>
-        {m && <ul key={m.id} className="shares" data-row>{m.outcomes.map((o, i) => <li key={o.letter} className={o === lead ? 'is-lead' : ''}><span className="f-thumb"><Piece m={m} o={o} room={room} of={+(o === lead)} /></span><b className="display">{o.name[lang]}</b><Share o={o} after={i * 80} /></li>)}</ul>}
-        {m && <Votes m={m} />}
-        {m && <p className="says">{m.winner ? t('fan_won', { x: name }) : !vote ? t('fan_leads', { x: name }) : vote.outcome === lead!.id ? t('fan_leadsYou', { x: name }) : t('fan_leadsNot', { x: name, y: nameOf(m, vote.outcome, lang) })}</p>}
-        {m && seen.length > 1 && <nav className="step">{step(-1)}<span>{t('fan_of', { a: at + 1, b: seen.length })}</span>{step(1)}</nav>}
-        {!m && next && <Slab kind="go" onClick={() => onNext(next)}>{next.kind === 'plain' ? next.question[lang] : loadText(next, t)}</Slab>}
-      </section>
+      <div className="f-swipe">
+        <Pager index={at} count={n} onIndex={to} label={t('f_lume')} render={i => <Shares m={order[i]} me={me} room={room} onAnswer={onAnswer} />} />
+        {n > 1 && <nav className="step">{step(-1)}<span>{t('fan_of', { a: at + 1, b: n })}</span>{step(1)}</nav>}
+      </div>
       <aside className="f-more">
         {!full ? <p className="empty">{t('liveLoading')}</p> : (
           <>
@@ -434,7 +475,7 @@ function Crowd({ snap, markets, me, room, next, onNext }: { snap: Snapshot; mark
             </Drawer>
             <Drawer group="crowd" title={t('firsts')}>
               {snap.ears.length > 0 && <p>{t('fan_firstSub')}</p>}
-              <Names all={snap.ears.slice(0, 5).map(e => [e.handle, `${e.best.name[lang]} · ${pct(e.best.p)}%`])} none={t(snap.markets.some(x => x.status === 'resolved') ? 'nobodyFirst' : 'earsLater')} />
+              <Names all={snap.ears.slice(0, 5).map(e => [e.handle, e.best.name[lang]])} none={t(snap.markets.some(x => x.status === 'resolved') ? 'nobodyFirst' : 'earsLater')} />
             </Drawer>
             <Drawer group="crowd" title={t('fan_makers')}>
               {snap.makers.length > 0 && <p>{t('fan_makersSub')}</p>}
@@ -451,43 +492,25 @@ function Crowd({ snap, markets, me, room, next, onNext }: { snap: Snapshot; mark
 
 /** When the card's question came up. What has nothing to play is read there, so a fan's time with it starts there too. */
 let read = { id: '', at: 0 }
-/** Hear or see it, choose one, say what the others will do, say why. The last screen before the receipt; a question with nothing to play starts at the third. */
-function Sheet(p: { m: Market; first?: string; why?: boolean; me: Me; room: string; online: boolean; act: Act; onClose: () => void; onDone: (id: string, was?: number) => void }) {
-  const { lang, t } = useI18n(), { m, me } = p
-  const box = useRef<HTMLDialogElement>(null), opened = useRef(m.kind === 'plain' && read.id === m.id ? Math.max(read.at, performance.now() - 30_000) : performance.now()), was = useRef(paidOf(me.takes[m.id]))
-  const tapped = m.outcomes.find(o => o.id === p.first)
+/** In the sheet: hear or see it and pick one, then one tap for what the others will do. A question with nothing to play starts there. */
+function Test(p: { m: Market; first?: string; me: Me; room: string; online: boolean; act: Act; onClose: () => void; onDone: (id: string, was?: number) => void }) {
+  const { m, me } = p, plain = m.kind === 'plain', tapped = m.outcomes.find(o => o.id === p.first)
+  const opened = useRef(plain && read.id === m.id ? Math.max(read.at, performance.now() - 30_000) : performance.now()), was = useRef(paidOf(me.takes[m.id]))
   const take = useRef<() => Take>(() => ({ ms: Math.round(performance.now() - opened.current), heard: [0, 0, 0], taps: [] }))
   // A choice that may have landed goes out again before anything else plays.
-  const [at, setAt] = useState<{ step: 'play' | 'choose' | 'crowd' | 'why'; o?: Outcome }>(() => (p.why ? { step: 'why', o: tapped } : tapped && (m.kind === 'plain' || store.get(`sent:${tapped.id}`)) ? { step: 'crowd', o: tapped } : { step: 'play' }))
-  const { step, o } = at, sent = step === 'why', leave = () => (sent && o ? p.onDone(o.id, was.current) : p.onClose())
-  useLayoutEffect(() => { box.current?.showModal(); box.current?.focus() }, [])      // the window, not its ×: Safari frames a button that gets the focus by itself
-  useEffect(() => { if (step !== 'play') box.current?.focus() }, [step])              // the button that was pressed is gone
-  const pick = (o: Outcome, pic: HTMLElement | null) => travel(pic, () => setAt({ step: 'crowd', o }), onTop)
-  const back = step === 'choose' || (step === 'crowd' && m.kind !== 'plain' && !store.get(`sent:${o!.id}`)) ? () => setAt({ step: step === 'crowd' && m.kind !== 'lineup' ? 'choose' : 'play' }) : undefined
-  const win = { closeLabel: t('close'), onClose: leave, tag: back && <button type="button" className="f-back" aria-label={t('f_back')} onClick={back}>←</button> }
-  return (
-    <dialog ref={box} tabIndex={-1} className="f-sheet" aria-label={o ? o.name[lang] : m.question[lang]} onCancel={e => { e.preventDefault(); leave() }} onClick={e => { if (e.target === box.current && !sent) leave() }}>
-      {step === 'play' ? <Player m={m} me={me} room={p.room} first={p.first} before={take.current().heard.some(Boolean) ? take.current() : undefined} onClose={leave}
-          onChoose={so => { take.current = so; setAt({ step: 'choose' }) }} onPick={(x, so, pic) => { take.current = so; pick(x, pic) }} />
-        : step === 'choose' ? <Win {...win} className="f-choose" title={<Decrypt text={m.question[lang]} />}><Tiles m={m} room={p.room} stack onTap={pick} /></Win>
-        : step === 'crowd' ? <Stake {...p} o={o!} take={take} win={win} onSent={ask => (ask ? setAt({ step: 'why', o }) : p.onDone(o!.id, was.current))} />
-        : <Why {...p} o={o!} win={win} onEnd={leave} />}
-    </dialog>
-  )
+  const [o, set] = useState(() => (tapped && (plain || store.get(`sent:${tapped.id}`)) ? tapped : undefined))
+  if (!o) {
+    const before = take.current()
+    return <Player m={m} me={me} room={p.room} first={p.first} before={before.heard.some(Boolean) ? before : undefined} onClose={p.onClose} onPick={(x, so, pic) => { take.current = so; buzz(); travel(pic, () => set(x), onTop) }} />
+  }
+  return <Stake {...p} o={o} take={take} onBack={plain || store.get(`sent:${o.id}`) ? undefined : () => set(undefined)} onSent={() => p.onDone(o.id, was.current)} />
 }
-type Frame = { closeLabel: string; onClose: () => void; tag?: ReactNode }
-/** The chosen option, large and moving, with its name. The same on every screen after the choice. */
-const Chosen = ({ m, o, room, children }: { m: Market; o: Outcome; room: string; children?: ReactNode }) => (
-  <div className={`f-held ${m.kind === 'poster' ? 'is-poster' : ''}`}>
-    <div className="f-pic">{hasPic(m, o) ? <Piece m={m} o={o} room={room} of={1} /> : <span className={`f-word c-${o.letter}`}><b className="display">{o.letter}</b></span>}</div>
-    <p className="f-name display"><Block l={o.letter} />{o.name[useI18n().lang]}</p>{children}
-  </div>
-)
 
-const HOW: Key[] = ['f_crowd1', 'f_crowd2', 'f_crowd3'], CROWD = [25, 50, 75]
-/** One tap says how strongly the fan believes in it and how many of the others will follow. */
-function Stake({ m, o, me, room, online, act, take, win, onSent }: { m: Market; o: Outcome; me: Me; room: string; online: boolean; act: Act; take: RefObject<() => Take>; win: Frame; onSent: (ask: boolean) => void }) {
-  const { t } = useI18n()
+const HOW: Key[] = ['f_crowd1', 'f_crowd2', 'f_crowd3'], CROWD = [25, 50, 75], FILL = [3, 6, 10]
+/** One tap says how strongly the fan believes in it and how many of the others will follow. That tap is the choice. */
+function Stake({ m, o, me, room, online, act, take, onBack, onClose, onSent }: { m: Market; o: Outcome; me: Me; room: string; online: boolean; act: Act; take: RefObject<() => Take>; onBack?: () => void; onClose: () => void; onSent: () => void }) {
+  const { t, lang } = useI18n(), name = o.name[lang], head = useRef<HTMLHeadingElement>(null)
+  useEffect(() => head.current?.focus({ preventScroll: true }), [])      // the button that was pressed is gone
   // A choice whose answer never came back, as "id points take button". It can only be sent again as it was,
   // even after closing the sheet or reloading, so it lands once.
   const sentKey = `sent:${o.id}`, [sent, setSent] = useState(() => store.get(sentKey)), again = sent === null ? null : Number(sent.split(' ')[3] ?? SURE.indexOf(Number(sent.split(' ')[1]) as never))
@@ -496,7 +519,7 @@ function Stake({ m, o, me, room, online, act, take, win, onSent }: { m: Market; 
   const wrong = closed ? 'errClosed' : full ? 'f_enough' : error
   async function send(i: number) {
     if (busy !== null) return
-    setBusy(i); setError(null)
+    setBusy(i); setError(null); buzz()
     const tag = sent ?? `${uuid()} ${Math.min(SURE[i], left)} ${JSON.stringify(take.current())} ${i}`
     store.set(sentKey, tag); setSent(tag)
     const settled = () => { store.del(sentKey); setSent(null) }
@@ -504,9 +527,8 @@ function Stake({ m, o, me, room, online, act, take, win, onSent }: { m: Market; 
     try {
       const now = await act('call', { outcome: o.id, points: Number(points), request, ...(read && { take: JSON.parse(read) }) })
       settled()
-      navigator.vibrate?.(20)
       if (!now.calls.some(c => c.outcome === o.id && c.guessed)) void act('guess', { outcome: o.id, pct: CROWD[i] }).catch(() => {})   // never holds up the next screen
-      onSent(!!now.takes[m.id] && !now.takes[m.id].why)
+      onSent()
     } catch (e) {
       const code = (e as Error).message, lost = code === 'NET' || code === 'OOPS'
       if (!lost) settled()
@@ -514,47 +536,52 @@ function Stake({ m, o, me, room, online, act, take, win, onSent }: { m: Market; 
     } finally { setBusy(null) }
   }
   return (
-    <Win {...win} className="f-stake" title={<Decrypt text={t(m.kind === 'lineup' ? 'f_crowd_lineup' : m.kind === 'plain' || !o.media ? 'f_crowd_same' : 'f_crowd_q')} />}>
-      <Chosen m={m} o={o} room={room} />
-      <div className="f-side">
+    <section className="f-step">
+      <header className="f-top">
+        {onBack && <button type="button" className="f-back" aria-label={t('f_back')} onClick={onBack}>←</button>}
+        <p className="display"><Block l={o.letter} /><b>{name}</b></p>
+        <button type="button" className="f-x" aria-label={t('close')} onClick={onClose}>×</button>
+      </header>
+      <div className={`f-pic ${m.kind === 'poster' ? 'is-poster' : ''}`}>{hasPic(m, o) ? <Piece m={m} o={o} room={room} of={1} /> : <span className={`f-word c-${o.letter}`}><b className="display">{o.letter}</b></span>}</div>
+      <div className="f-tap">
+        <h2 ref={head} tabIndex={-1}><Decrypt text={t('f_crowd_q')} /></h2>
         <div className={`f-crowd m-rise s-${o.letter}`} ref={cells} role="group" aria-label={t('f_crowd_q')}>
           {HOW.map((k, i) => (
             <button key={k} type="button" aria-busy={busy === i} aria-pressed={busy === i || again === i} disabled={busy !== null || !online || full || (again !== null ? again !== i : closed)} onClick={() => void send(i)}>
-              <span className="crowd16" aria-hidden="true">{Array.from({ length: 16 }, (_, n) => <i key={n} className={n < (i + 1) * 4 ? 'is-on' : ''} style={{ '--i': n } as CSSProperties} />)}</span>
+              <span className="crowd12" aria-hidden="true">{Array.from({ length: 12 }, (_, n) => <i key={n} className={n < FILL[i] ? 'is-on' : ''} style={{ '--i': n } as CSSProperties} />)}</span>
               <b>{t(k)}</b>
             </button>
           ))}
         </div>
         {wrong ? <p className="error" role="alert">{t(wrong)}</p> : <p className="f-note" role="status">{t(online ? 'f_crowd_note' : 'reconnecting')}</p>}
       </div>
-    </Win>
+    </section>
   )
 }
 
-/** Why this one, what to change, and would you act on it: one question at a time, one tap each, and the next one comes by itself. Fixed answers, so every one can be counted. */
-function Why({ m, o, room, act, online, win, onEnd }: { m: Market; o: Outcome; room: string; act: Act; online: boolean; win: Frame; onEnd: () => void }) {
+/** Why this one, what to change, and would you act on it: one question at a time under the ticket, one tap each, and the next one comes by itself. Fixed answers, so every one can be counted. */
+function Why({ m, act, online, onSkip }: { m: Market; act: Act; online: boolean; onSkip: () => void }) {
   const { t, lang } = useI18n()
-  const [said, setSaid] = useState<number[]>([]), [tap, setTap] = useState<number | null>(null), [error, setError] = useState<Key | null>(null), at = said.length, list = useIn<HTMLDivElement>(at)
-  const [ask, all] = ([['p_why', WHY[m.kind].map(x => x[lang])], ['p_change', CHANGE[m.kind].map(x => x[lang])], [`want_${m.vertical}`, [t('p_yes'), t('p_no')]]] as [Key, string[]][])[at]
+  const [said, setSaid] = useState<number[]>([]), [tap, setTap] = useState<number | null>(null), [error, setError] = useState<Key | null>(null), at = said.length, head = useRef<HTMLHeadingElement>(null)
+  const want: Key = m.vertical === 'music' && (m.kind === 'plain' || m.kind === 'poster') ? 'want_first' : `want_${m.vertical}`
+  const [ask, all] = ([['p_why', WHY[m.kind].map(x => x[lang])], ['p_change', CHANGE[m.kind].map(x => x[lang])], [want, [t('p_yes'), t('p_no')]]] as [Key, string[]][])[at]
+  useEffect(() => { if (at) head.current?.focus({ preventScroll: true }) }, [at])
   async function pick(i: number) {
-    setTap(i); setError(null)
+    setTap(i); setError(null); buzz()
     if (at < 2) return void setTimeout(() => { setSaid([...said, i]); setTap(null) }, still() ? 0 : 140)      // long enough to see what was pressed
     // The room takes the three answers together. If that fails, the last tap sends them again.
-    try { await act('feedback', { market: m.id, why: [said[0]], change: said[1], want: i === 0 }); onEnd() }
+    try { await act('feedback', { market: m.id, why: [said[0]], change: said[1], want: i === 0 }) }
     catch (e) { setError((e as Error).message === 'CLOSED' ? 'errClosed' : refused(e)); setTap(null) }
   }
   return (
-    <Win {...win} className="f-why" title={<Decrypt key={ask} text={t(ask)} />}>
-      <Chosen m={m} o={o} room={room} />
-      <div className="f-side">
-        <span className="ask-at" role="img" aria-label={t('fan_of', { a: at + 1, b: 3 })}>{[0, 1, 2].map(i => <i key={i} className={i <= at ? 'is-on' : ''} />)}</span>
-        <div key={at} ref={list} className={`ask-all m-rise of-${all.length}`} role="group" aria-label={t(ask)}>
-          {all.map((x, i) => <button key={i} type="button" aria-pressed={tap === i} disabled={tap !== null || !online} onClick={() => void pick(i)}>{x}</button>)}
-        </div>
-        {error && <p className="error" role="alert">{t(error)}</p>}
-        <button type="button" className="link" onClick={onEnd}>{t('p_skip')}</button>
+    <section className="ask-why" data-scene="sealed">
+      <span className="ask-at" role="img" aria-label={t('fan_of', { a: at + 1, b: 3 })}>{[0, 1, 2].map(i => <i key={i} className={i <= at ? 'is-on' : ''} />)}</span>
+      <h2 key={ask} ref={head} tabIndex={-1}>{t(ask)}</h2>
+      <div key={at} className={`ask-all of-${all.length}`} role="group" aria-label={t(ask)}>
+        {all.map((x, i) => <button key={i} type="button" aria-pressed={tap === i} disabled={tap !== null || !online} onClick={() => void pick(i)}>{x}</button>)}
       </div>
-    </Win>
+      {error ? <p className="error" role="alert">{t(error)}</p> : <button type="button" className="link" onClick={onSkip}>{t('p_skip')}</button>}
+    </section>
   )
 }
 
@@ -615,11 +642,39 @@ function Saved(p: { src: string; link: string; copied: boolean; name: string; al
 const early = ({ p, no }: MyCall): Key[] => [pct(p) < 20 ? 'l_lone' : pct(p) < 34 ? 'l_early' : pct(p) <= 50 ? 'l_with' : 'l_late', ...(no <= 10 ? ['l_first10' as const] : [])]
 const endOf = (kind: Market['kind']): Key => (kind === 'hook' ? 'fan_endHear' : kind === 'teaser' || kind === 'duel' ? 'fan_endSee' : 'fan_endTime')
 
-/** One choice: the picture, what the crowd says now, what it earned, and the next test. Straight after the test it comes out of the printer and the Pulse flies to its number. */
-function Receipt({ me, call, m, o, was, arena, next, onNext, onCrowd, onWhy }: { me: Me; call: MyCall; m: Market; o: Outcome; was?: number; arena: string; next?: Market; onNext: (m: Market) => void; onCrowd: () => void; onWhy: () => void }) {
-  const { t, lang, num } = useI18n()
+/** Twenty cells: how many fans chose the same, and in bone where this fan thought it would be. */
+const Guessed = ({ p, at }: { p: number; at: number | null }) => <span className="since" aria-hidden="true">{Array.from({ length: 20 }, (_, i) => <i key={i} className={i === at ? 'since-then' : i < Math.round(p * 20) ? 'is-on' : ''} />)}</span>
+/** The fan's own ticket of one choice. The number is the share of fans who chose the same, and it moves while they do. */
+function Ticket({ pic, big, children }: { pic: Pic; big?: boolean; children?: ReactNode }) {
+  const { t, lang } = useI18n(), { m, o } = pic, p = backing(m, o), first = useRef(Math.max(0.2, p)).current      // the pattern keeps the number it was printed with, and its colour
+  return <Slip big={big} live={big} name={o.name[lang]} letter={o.letter} chance={first} now={p} label={big ? t('f_same') : undefined} pic={pic} paper={m.winner === o.id} foot="">{children}</Slip>
+}
+/** Too low for the whole ticket and a question: it lies down. */
+const LOW = matchMedia('(max-height: 760px) and (max-width: 639px)'), onLow = (f: () => void) => { LOW.addEventListener('change', f); return () => LOW.removeEventListener('change', f) }
+
+/** What the test has paid, line by line. The lines always add up to the sum, which counts up here and flies to the number in the bar. */
+function Lines({ m, take, was, onWhy }: { m: Market; take?: MyTake; was?: number; onWhy: () => void }) {
+  const { t, num } = useI18n()
+  const got = [take?.paid.vote && [`f_did_${kindOf(m)}`, take.paid.vote], take?.paid.feedback && ['f_did_why', take.paid.feedback], take?.paid.daily && ['f_did_day', take.paid.daily]].filter(x => !!x) as [Key, number][]
+  const fresh = was !== undefined, sum = paidOf(take), total = useRef<HTMLLIElement>(null), [n, setN] = useState(was ?? sum), shown = useRoll(n), list = useIn<HTMLUListElement>(fresh ? 0 : null)
+  useEffect(() => {
+    const t = setTimeout(() => { setN(sum); if (n < sum) fly(`+${num(sum - n)}`, total.current, document.querySelector('.f-wallet')) }, fresh ? 500 : 0)
+    return () => clearTimeout(t)
+  }, [sum])   // eslint-disable-line
+  return (
+    <ul ref={list} className="f-paid m-rise">
+      {got.map(([k, n]) => <li key={k}><span>{t(k)}</span><b className="display">+{n}</b></li>)}
+      {m.status === 'open' && take && !take.why && <li><button type="button" onClick={onWhy}><span>{t('f_do_why')}</span><b className="display">+{PAY.feedback}</b></button></li>}
+      <li ref={total} className="f-sum"><span><i className="pulse-mark" />{t('f_sum')}</span><b className="display">{num(Math.round(shown))}</b></li>
+    </ul>
+  )
+}
+
+/** One choice: the ticket, under it the three short questions, then what it earned and the next test. */
+function Receipt({ me, call, m, o, was, arena, act, online, next, onNext, onCrowd }: { me: Me; call: MyCall; m: Market; o: Outcome; was?: number; arena: string; act: Act; online: boolean; next?: Market; onNext: (m: Market) => void; onCrowd: () => void }) {
+  const { t, lang } = useI18n()
   const [saved, setSaved] = useState<{ src: string; link: string; copied: boolean } | null>(null), [failed, setFailed] = useState(false)
-  const url = `${location.origin}/${arena}`, id = me.id, name = o.name[lang]
+  const url = `${location.origin}/${arena}`, id = me.id, name = o.name[lang], p = backing(m, o)
   const invite = useCallback(() => api<Code>(`${arena}/invite`, { link: true }, { authorization: `Bearer ${id}` }, 5000), [arena, id])
   // Safari shares only straight from the tap, so one link is always ready before it.
   const spare = useRef<string | null>(null)
@@ -628,7 +683,7 @@ function Receipt({ me, call, m, o, was, arena, next, onNext, onCrowd, onWhy }: {
   const words = t('share', { x: name, p: pct(call.p) })
 
   const take = me.takes[m.id], closed = m.status === 'resolved', won = m.winner === o.id, mark = markOf(m, me)
-  const spec = useSpec({ m, o, no: call.no, take }, call.p), face = JSON.stringify(spec)
+  const pic = { m, o, no: call.no, take }, spec = useSpec(pic, useRef(p).current), face = JSON.stringify(spec)
   // The picture to share is drawn ahead as well, once the receipt has landed.
   const shot = useRef<Blob | null>(null)
   const draw = useCallback(async () => (shot.current = await picture(JSON.parse(face), {
@@ -640,12 +695,13 @@ function Receipt({ me, call, m, o, was, arena, next, onNext, onCrowd, onWhy }: {
     const wait = face ? setTimeout(() => void draw().catch(() => {}), 1200) : 0
     return () => clearTimeout(wait)
   }, [draw, face])
-  async function share() {
+  /** send: through the phone's own window, with the link that brings a friend in. Otherwise only the picture, to keep. */
+  async function share(send: boolean) {
     setFailed(false)
     try {
       const link = spare.current ?? await stock(), file = new File([shot.current ?? await draw()], `spoiler-${slipNo(call.no)}.png`, { type: 'image/png' }), all = { files: [file], text: words, url: link }
       try {
-        if (!navigator.canShare?.(all)) throw new Error('no files')
+        if (!send || !navigator.canShare?.(all)) throw new Error('no files')
         await navigator.share(all)
       } catch (e) {
         if ((e as Error).name === 'AbortError') return      // not sent: the same link serves the next tap
@@ -657,39 +713,40 @@ function Receipt({ me, call, m, o, was, arena, next, onNext, onCrowd, onWhy }: {
     } catch { setFailed(true) }
   }
 
-  const guess = call.guessed ? HOW[Math.max(0, SURE.findIndex(x => call.points <= x))] : null
-  const got = [take?.paid.vote && [`f_did_${kindOf(m)}`, take.paid.vote], take?.paid.feedback && ['f_did_why', take.paid.feedback], take?.paid.daily && ['f_did_day', take.paid.daily]].filter(x => !!x) as [Key, number][]
-  const fresh = was !== undefined, sum = paidOf(take), total = useRef<HTMLLIElement>(null), [n, setN] = useState(was ?? sum), shown = useRoll(n)
-  // The lines above always add up to it. It counts up here and flies to the number in the bar.
-  useEffect(() => {
-    const t = setTimeout(() => { setN(sum); if (n < sum) fly(`+${num(sum - n)}`, total.current, document.querySelector('.f-wallet')) }, fresh ? 700 : 0)
-    return () => clearTimeout(t)
-  }, [sum])   // eslint-disable-line
-  const print = useIn<HTMLDivElement>(fresh ? 0 : null), stamp = useIn<HTMLSpanElement>(mark)
+  const [skipped, skip] = useState(false), asks = !closed && !!take && !take.why && !skipped, low = useSyncExternalStore(onLow, () => LOW.matches), row = low && asks
+  const said = call.guessed ? Math.max(0, SURE.findIndex(x => call.points <= x)) : null, line = closed ? t(won ? 'fan_won' : 'f_lost', { x: nameOf(m, m.winner, lang) }) : said === null ? t('f_now', { p: pct(p) }) : t('f_said', { g: t(HOW[said]), p: pct(p) })
+  const page = useRef<HTMLElement>(null), box = useRef<HTMLDivElement>(null), high = useRef({ asks, h: 0 }), stamp = useIn<HTMLSpanElement>(mark), paper = useIn<HTMLDivElement>(was === undefined ? null : 0)
+  useEffect(() => { page.current?.focus({ preventScroll: true }) }, [asks])      // what was pressed is gone
+  // The questions are over: the ticket gives way to what it earned, and is seen doing so.
+  useLayoutEffect(() => {
+    const el = box.current!, w = high.current
+    high.current = { asks, h: el.offsetWidth }
+    if (w.asks && !asks && !low && !still() && w.h !== el.offsetWidth) el.animate([{ transform: `scale(${w.h / el.offsetWidth})` }, { transform: 'none' }], { duration: 300, easing: 'cubic-bezier(.32, .72, 0, 1)' })
+  }, [asks, low])
   return (
-    <main className="f-two receipt" tabIndex={-1}>
+    <main ref={page} className={`receipt ${asks ? 'is-asking' : ''}`} tabIndex={-1}>
+      <h1 className="sr">{t('f_chose', { x: name })}</h1>
       <LevelUp me={me} />
-      <Chosen m={m} o={o} room={arena}>{mark && <span ref={stamp} className="f-stamp display m-stamp" style={{ '--after': '300ms' } as CSSProperties}>{t(mark === 'first' ? 'f_mark_first' : 'f_mark_right')}</span>}</Chosen>
-      <div className="f-side">
-        <h1><Decrypt text={t('f_chose', { x: name })} /></h1>
-        <div ref={print} className="f-paper m-print">
-          <Share o={o} after={fresh ? 300 : 0} />
-          <p>{closed ? t(won ? 'fan_won' : 'f_lost', { x: nameOf(m, m.winner, lang) }) : guess ? t('f_said', { g: t(guess), p: pct(o.p) }) : t('f_now', { p: pct(o.p) })}</p>
-          <Votes m={m} />
-          <ul>
-            {got.map(([k, n]) => <li key={k}><span>{t(k)}</span><b className="display">+{n}</b></li>)}
-            <li ref={total} className="f-sum"><span><i className="pulse-mark" />{t('f_sum')}</span><b className="display">{num(Math.round(shown))}</b></li>
-            {!closed && take && !take.why && <li><button type="button" onClick={onWhy}><span>{t('f_do_why')}</span><b className="display">+{PAY.feedback}</b></button></li>}
-          </ul>
+      <div ref={box} className="receipt-slip" style={{ '--n': name.length } as CSSProperties}>
+        <div ref={paper} className="m-print" style={{ '--after': '200ms' } as CSSProperties}>
+          <Ticket pic={pic} big={!row}>{!row && <Guessed p={p} at={said === null ? null : CROWD[said] / 5 - 1} />}<span className="f-line-now">{line}</span></Ticket>
         </div>
-        {!closed && <p className="f-note">{t(take && !take.paid.vote ? endOf(kindOf(m)) : 'f_wait')}</p>}
-        <div className="f-ways">
-          <Slab kind="go" onClick={() => (next ? onNext(next) : onCrowd())}>{t(next ? 'f_next' : 'fan_see')}</Slab>
-          <Slab kind="ghost" arrow={false} disabled={!spec} onClick={share}>{t('f_friend')}</Slab>
-        </div>
-        {failed && <p className="error" role="alert">{t('failed')}</p>}
-        {take && m.kind !== 'plain' && <WithCrowd m={m} take={take} vote={me.calls.filter(c => c.market === m.id).at(-1)!.outcome} />}
+        {mark && <span ref={stamp} className="f-stamp display m-stamp" style={{ '--after': '300ms' } as CSSProperties}>{t(mark === 'first' ? 'f_mark_first' : 'f_mark_right')}</span>}
       </div>
+      {asks ? <Why m={m} act={act} online={online} onSkip={() => skip(true)} /> : (
+        <div className="f-after">
+          <Lines m={m} take={take} was={was} onWhy={() => skip(false)} />
+          <Votes m={m} />
+          {!closed && <p className="f-note">{t(take && !take.paid.vote ? endOf(kindOf(m)) : 'f_wait')}</p>}
+          <div className="f-next"><Slab kind="go" onClick={() => (next ? onNext(next) : onCrowd())}>{t(next ? 'f_next' : 'fan_see')}</Slab></div>
+          <div className="f-ways">
+            <Slab arrow={false} disabled={!spec} onClick={() => share(true)}>{t('f_friend')}</Slab>
+            <Slab kind="ghost" arrow={false} disabled={!spec} onClick={() => share(false)}>{t('f_save')}</Slab>
+          </div>
+          {failed && <p className="error" role="alert">{t('failed')}</p>}
+          {take && m.kind !== 'plain' && <WithCrowd m={m} take={take} vote={me.calls.filter(c => c.market === m.id).at(-1)!.outcome} />}
+        </div>
+      )}
       {saved && <Saved {...saved} name={`spoiler-${slipNo(call.no)}.png`} alt={words} onClose={() => { URL.revokeObjectURL(saved.src); setSaved(null) }} />}
     </main>
   )
@@ -711,7 +768,7 @@ function FriendCode({ id, arena }: { id: string; arena: string }) {
 }
 
 /** Who I am, what I have, what I can get for it, and what I chose. */
-function Mine({ me, arena, act, refresh, all, onOpen, onWhy, onStart }: { me: Me | null; arena: string; act: Act; refresh: () => Promise<void>; all: { m: Market; o: Outcome }[]; onOpen: (id: string) => void; onWhy: (m: string, o: string) => void; onStart: (m: Market) => void }) {
+function Mine({ me, arena, act, refresh, all, onOpen, onStart }: { me: Me | null; arena: string; act: Act; refresh: () => Promise<void>; all: { m: Market; o: Outcome }[]; onOpen: (id: string) => void; onStart: (m: Market) => void }) {
   const { t, num, lang } = useI18n(), cells = useIn<HTMLSpanElement>()
   if (!me) return <main className="f-two" />
   const today = all.find(x => x.m.id === me.daily.market)?.m, marks = [...new Set(all.map(x => x.m))].map(m => markOf(m, me))
@@ -729,25 +786,21 @@ function Mine({ me, arena, act, refresh, all, onOpen, onWhy, onStart }: { me: Me
           <span ref={cells} className="m-cells" style={{ '--n': 10 } as CSSProperties} aria-hidden="true">{Array.from({ length: 10 }, (_, i) => <i key={i} className={i < lit ? 'is-on' : ''} />)}</span>
           <p>{nextStep(me, t, lang)}</p>
         </div>
+        {marks.some(Boolean) && <p className="f-marks">{(['first', 'right'] as const).map(k => { const n = marks.filter(x => x === k).length; return n > 0 && <span key={k} className={`f-stamp display is-${k}`}>{t(k === 'first' ? 'f_mark_first' : 'f_mark_right')}{n > 1 && ` × ${n}`}</span> })}</p>}
         {due.length > 0 && <ul className="gifts">{due.map(gift)}</ul>}
-        {today && <Today me={me} m={today} room={arena} onWhy={onWhy} onStart={onStart} />}
+        {today && <Today me={me} m={today} room={arena} onWhy={onOpen} onStart={onStart} />}
         {gifts.length > due.length && <section><h2>{t('p_rewards')}</h2><ul className="gifts">{gifts.filter(r => !due.includes(r)).map(gift)}</ul></section>}
       </section>
       <aside className="f-col">
         <section>
-          <h2>{t('f_marks')}</h2>
-          {marks.some(Boolean) ? <p className="f-marks">{(['first', 'right'] as const).map(k => { const n = marks.filter(x => x === k).length; return n > 0 && <span key={k} className={`f-stamp display is-${k}`}>{t(k === 'first' ? 'f_mark_first' : 'f_mark_right')}{n > 1 && ` × ${n}`}</span> })}</p> : <p className="f-note">{t('f_marks0')}</p>}
-        </section>
-        <section>
           <h2>{t('f_choices')}</h2>
           {!me.calls.length && <p className="f-note">{t('f_no_choices')}</p>}
-          <div className="f-lines">
+          <div className="f-slips">
             {me.calls.map(c => {
               const x = all.find(y => y.o.id === c.outcome), mark = x && x.m.winner === c.outcome && markOf(x.m, me)
               return x && (
-                <button key={c.outcome} type="button" className="f-line" onClick={() => onOpen(c.outcome)}>
-                  <span className="f-thumb"><Piece m={x.m} o={x.o} room={arena} /></span>
-                  <span><b className="display">{x.o.name[lang]}</b><small>{mark ? t(mark === 'first' ? 'f_mark_first' : 'f_mark_right') : x.m.winner ? t('f_lost', { x: nameOf(x.m, x.m.winner, lang) }) : x.m.question[lang]}</small></span>
+                <button key={c.outcome} type="button" onClick={() => onOpen(c.outcome)}>
+                  <Ticket pic={{ ...x, no: c.no, take: me.takes[x.m.id] }}><span>{mark ? t(mark === 'first' ? 'f_mark_first' : 'f_mark_right') : x.m.winner ? t('f_lost', { x: nameOf(x.m, x.m.winner, lang) }) : x.m.question[lang]}</span></Ticket>
                 </button>
               )
             })}
@@ -755,7 +808,6 @@ function Mine({ me, arena, act, refresh, all, onOpen, onWhy, onStart }: { me: Me
         </section>
         <Friend me={me} arena={arena} />
         <Drawer title={t('f_how')}><ul className="earn">{EARN.map(([n, what]) => <li key={what}><b className="display">+{n}</b><span>{t(what)}</span></li>)}</ul><p>{t('f_cash')}</p></Drawer>
-        <LangToggle />
       </aside>
     </main>
   )
@@ -778,7 +830,7 @@ function nextStep({ next: n, level }: Me, t: I18n['t'], lang: Lang): string {
 }
 
 /** Today's challenge: one test, and the five things it takes as cells. */
-function Today({ me, m, room, onWhy, onStart }: { me: Me; m: Market; room: string; onWhy: (m: string, o: string) => void; onStart: (m: Market) => void }) {
+function Today({ me, m, room, onWhy, onStart }: { me: Me; m: Market; room: string; onWhy: (o: string) => void; onStart: (m: Market) => void }) {
   const { t, lang } = useI18n()
   const take = me.takes[m.id], call = lastCall(m, me), { done, streak } = me.daily
   const marked = !!take && moment({ kind: m.kind, durs: m.outcomes.map(o => o.media?.dur ?? 0) }, { ms: 0, heard: [], taps: take.taps, acts: take.acts }, m.outcomes.findIndex(o => o.id === call?.outcome), !!call?.guessed)
@@ -786,7 +838,7 @@ function Today({ me, m, room, onWhy, onStart }: { me: Me; m: Market; room: strin
   return (
     <section>
       <h2>{t('p_daily')}</h2>
-      <button type="button" className="f-line" disabled={done || (!!call && !ask)} onClick={() => (ask ? onWhy(m.id, call.outcome) : onStart(m))}>
+      <button type="button" className="f-line" disabled={done || (!!call && !ask)} onClick={() => (ask ? onWhy(call.outcome) : onStart(m))}>
         <span className="f-thumb"><Piece m={m} o={m.outcomes[0]} room={room} /></span>
         <span><b className="display">{tie(m.question[lang])}</b><span className="f-steps" aria-hidden="true">{steps.map((on, i) => <i key={i} className={on || done ? 'is-on' : ''} />)}</span><small>{done ? `${t('p_dDone')}${streak > 1 ? ` ${t('p_dDay', { n: streak })}.` : ''}` : t('f_day')}</small></span>
         {!done && <em>+{PAY.daily}</em>}

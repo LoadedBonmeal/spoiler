@@ -1,8 +1,5 @@
-// The chat about a room's numbers. useChat() and <Talk> are the conversation itself; the assistant of the admin panel (admin/ai.tsx) and the big screen both use them.
-// <Ask> is how the big screen shows it. At rest it is a dot: a living ball of pixels in the corner. Pressed, the dot grows into a question box;
-// a question grows the box into a small page beside the wall: one sentence, one chart, what it means.
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as Key$, type ReactNode, type RefObject } from 'react'
-import { createPortal } from 'react-dom'
+// The chat about a room's numbers: one sentence, one chart, what it means. useChat() runs it, <Talk> draws it; the assistant of the panel (admin/ai.tsx) is where it stands.
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { engine, explain as steps, figures, isPoint, langOf, marketOf, pointOf, sentences, sims, titles, topicFor, topicOf, type AskEvent, type Source, type Topic } from '../shared/ask.ts'
 import { took } from '../shared/brief.ts'
 import { type Lang, type Snapshot } from '../shared/game.ts'
@@ -11,27 +8,20 @@ import './ask.css'
 import { covers, drawable, Figure, Mini, namesOf, pieces, valuesOf, type About, type Fig, type Link } from './figure.tsx'
 import type { FigureKind } from '../shared/figures.ts'
 import { useI18n, type Key } from './i18n.ts'
-import { beat, Decrypt, onSize, still } from './kit.tsx'
-import { setMood } from './sky.tsx'
+import { beat, Decrypt, still } from './kit.tsx'
 
 export const MAX = 400
-const HASH = '#ask', QUIET = 30_000                 // the server gives two models 9 seconds each
-const DARK = { line: 1.04, light: 0.45 }            // the horizon sinks to the lower edge, so text never stands on bright cells
+const QUIET = 30_000                 // the server gives two models 9 seconds each
 const at = (n: number) => ({ '--n': n }) as CSSProperties
 const media = (q: string) => {
   const m = matchMedia(q)
   return [(f: () => void) => { m.addEventListener('change', f); return () => m.removeEventListener('change', f) }, () => m.matches] as const
 }
-const WIDE = media('(min-width: 1100px)')           // the host shows the wall
-const ROOMY = media('(min-width: 700px)')           // the page can stand beside something
 export const TOUCH = media('(pointer: coarse)')
 
 /** The views of the wall, by the names the host gives them. */
 export type Scene = 'result' | 'why' | 'who' | 'trust' | 'spread' | 'ears' | 'next'
 const SCENE: Record<FigureKind, Scene> = { line: 'result', heads: 'trust', pair: 'result', moments: 'why', reach: 'why', groups: 'who', trusted: 'trust', tree: 'spread', zero: 'spread', makers: 'ears', ears: 'ears', plan: 'next' }
-/** How far the dot has grown, and what Escape leads back to. */
-type Stage = 'dot' | 'box' | 'page'
-const BACK: Record<Stage, Stage> = { page: 'box', box: 'dot', dot: 'dot' }
 
 export interface Turn {
   id: number; q: string; text: string; busy: boolean; note: 'stopped' | 'lost' | 'down' | null
@@ -217,27 +207,27 @@ export function useChat({ arena, snap, pin, market, onPin }: { arena: string; sn
 }
 
 /** The questions and their answers, the newest at the top of the page, the older ones as one line each. inside: what to do with an answer stands under it. */
-export function Talk({ chat, snap, here, acts, inside, inert }: { chat: Chat; snap: Snapshot; here: string | null; acts: RefObject<Acts>; inside?: boolean; inert?: boolean }) {
+export function Talk({ chat, snap, here, acts, }: { chat: Chat; snap: Snapshot; here: string | null; acts: RefObject<Acts> }) {
   const { t } = useI18n(), end = chat.turns.at(-1)
   return (
     <>
-      <div ref={chat.log} className="ask-log" inert={inert} {...chat.hold}>
-        {chat.turns.map(x => x !== end && x.id < chat.top ? <Old key={x.id} x={x} snap={snap} here={here} acts={acts} /> : <Spread key={x.id} x={x} snap={snap} here={here} last={x === end} inside={inside} acts={acts} />)}
+      <div ref={chat.log} className="ask-log" {...chat.hold}>
+        {chat.turns.map(x => x !== end && x.id < chat.top ? <Old key={x.id} x={x} snap={snap} here={here} acts={acts} /> : <Spread key={x.id} x={x} snap={snap} here={here} last={x === end} acts={acts} />)}
       </div>
-      {chat.away && !inert && <button type="button" className="ask-latest" onClick={chat.latest}>{t('askLatest')} <i aria-hidden="true">↓</i></button>}
+      {chat.away && <button type="button" className="ask-latest" onClick={chat.latest}>{t('askLatest')} <i aria-hidden="true">↓</i></button>}
       <p className="sr" aria-live="polite">{end && (end.busy ? t('askAnswering') : `${end.text} ${end.follow.length ? t('askMoreN', { n: end.follow.length }) : ''}`)}</p>
     </>
   )
 }
 
 /** What to do with an answer: its place in the panel or on the wall, or the same in simpler words. */
-export function Deeds({ x, snap, acts, go }: { x: Turn; snap: Snapshot; acts: RefObject<Acts>; go: Key }) {
+function Deeds({ x, snap, acts }: { x: Turn; snap: Snapshot; acts: RefObject<Acts> }) {
   const { t } = useI18n(), f = x.figs[0], wall = acts.current.wall
   if (!f || x.busy) return null
   const about: About = { kind: f.kind, market: f.market, arg: f.arg, other: f.other }, simple = (!x.about || isPoint(x.about)) && drawable(about, snap)
   return (wall || simple) ? (
     <div className="ask-do">
-      {wall && <button type="button" onClick={() => wall(SCENE[f.kind], f.market)}>{t(go)}</button>}
+      {wall && <button type="button" onClick={() => wall(SCENE[f.kind], f.market)}>{t('askWall')}</button>}
       {simple && <button type="button" onClick={e => acts.current.ask(t('askSimple'), e.currentTarget, about)}>{t('askSimple')}</button>}
     </div>
   ) : null
@@ -254,14 +244,14 @@ const Old = memo(function Old({ x, snap, here, acts }: { here: string | null; x:
   )
 })
 
-const Spread = memo(function Spread({ x, snap, here, last, inside, acts }: { here: string | null; x: Turn; snap: Snapshot; last: boolean; inside?: boolean; acts: RefObject<Acts> }) {
+const Spread = memo(function Spread({ x, snap, here, last, acts }: { here: string | null; x: Turn; snap: Snapshot; last: boolean; acts: RefObject<Acts> }) {
   const { t, lang } = useI18n()
   const [copied, setCopied] = useState(false)
   const [hot, setHot] = useState<{ fig: number; mark: string } | null>(null)      // the mark or the word under the hand
   useEffect(() => { if (!copied) return; const id = setTimeout(() => setCopied(false), 1500); return () => clearTimeout(id) }, [copied])
   const from = x.from ?? (x.text && x.topic && x.topic !== 'other' ? 'room' : null)      // a stopped answer never got its mark
   const source = from === 'engine' && x.topic === 'other' ? null : from && { room: t('askLive', { t: x.at }), game: t('askGame'), general: t('askGeneral'), engine: x.about ? t('askLive', { t: x.at }) : t('askPlain') }[from]
-  const votes = !x.busy && (from === 'room' || from === 'engine') && x.topic !== 'other' ? votesLine(snap, snap.markets.find(m => m.id === x.market) ?? null, lang) : null
+  const votes = !x.busy && (from === 'room' || from === 'engine' && (x.topic !== 'other' || /\d/.test(x.text))) ? votesLine(snap, snap.markets.find(m => m.id === x.market) ?? null, lang) : null
   const copy = () => navigator.clipboard.writeText([x.q, x.text.trim(), source, votes].filter(Boolean).join('\n\n')).then(() => setCopied(true), () => {})
   const figs = x.figs.filter(f => !x.busy || x.text.length >= f.at)
   const names = useMemo(() => namesOf(x.figs, x.seen ?? snap, x.lang ?? lang), [x.figs, x.seen, x.lang, lang])   // eslint-disable-line
@@ -271,7 +261,7 @@ const Spread = memo(function Spread({ x, snap, here, last, inside, acts }: { her
   const now = x.busy ? (left || (ready.at(-1) ?? '')).toLowerCase() : ''
   const lit = hot ? [hot.mark] : now && !still() ? [...new Set(names.filter(k => k.fig === 0 && now.includes(k.text.toLowerCase())).map(k => k.mark))] : []
   // One sentence, the chart, then the rest and what to do about it. A whole chart that is explained speaks in three steps of its own.
-  const whole = !!x.about && !isPoint(x.about), f = x.figs[0], shown = figs[0], first = whole || !f ? '' : ready[0] ?? x.text, told = !x.busy || !!ready.length
+  const whole = !!x.about && !isPoint(x.about), f = x.figs[0], [pick, setPick] = useState(0), shown = figs[pick] ?? figs[0], first = whole || !f ? '' : ready[0] ?? x.text, told = !x.busy || !!ready.length
   const mean = useMemo(() => {
     const a = f && { kind: f.kind, market: f.market, arg: f.arg, other: f.other }, s = x.seen ?? snap
     const says = a && told && !whole && x.topic !== 'other' && drawable(a, s) ? steps(a, s, x.lang ?? lang)[2] : null
@@ -287,7 +277,8 @@ const Spread = memo(function Spread({ x, snap, here, last, inside, acts }: { her
       {(last || x.busy) && <Decrypt as="h2" className={`ask-q ${x.q.length > 90 ? 'is-huge' : x.q.length > 46 ? 'is-long' : ''}`} text={x.q} ms={280} />}
       {first && <div className="ask-lead" lang={x.lang}><Words {...words} text={first} live={x.busy} mute={!!rest.trim()} /></div>}
       {shown
-        ? <div className="ask-figs"><Figure key={`${shown.kind}${shown.market}${shown.arg}`} kind={shown.kind} market={shown.market} arg={shown.arg} other={shown.other} snap={snap} drawn={whole} plain={!shown.market || shown.market === here} lit={lit} onLight={mark => setHot(mark ? { fig: 0, mark } : null)} onAsk={(q, about, el) => acts.current.ask(q, el, about)} /></div>
+        ? <div className="ask-figs"><Figure key={`${shown.kind}${shown.market}${shown.arg}`} kind={shown.kind} market={shown.market} arg={shown.arg} other={shown.other} snap={snap} drawn={whole} plain={!shown.market || shown.market === here} lit={lit} onLight={mark => setHot(mark ? { fig: shown === x.figs[1] ? 1 : 0, mark } : null)} onAsk={(q, about, el) => acts.current.ask(q, el, about)} />
+            {!x.busy && last && figs[1] && <button type="button" className="ask-next" onClick={() => setPick(1 - pick)}>{t('askNext')}</button>}</div>
         : x.busy && x.topic !== 'other' && <div className="ask-figs"><div className="ask-frame" aria-hidden="true"><i /></div></div>}
       <div className="ask-side">
         {x.note === 'down' && <p className="ask-note">{t('askDown')}</p>}
@@ -297,13 +288,13 @@ const Spread = memo(function Spread({ x, snap, here, last, inside, acts }: { her
           <>
             {x.note === 'stopped' && <p className="ask-note">{t('askStopped')}</p>}
             {x.note === 'lost' && <p className="ask-note">{t('askLost')}</p>}
-            {inside && last && <Deeds x={x} snap={snap} acts={acts} go="ai_page" />}
+            {last && <Deeds x={x} snap={snap} acts={acts} />}
             <div className="ask-foot">
               {source && <span className={`ask-src ${from === 'general' ? 'hollow' : ''}`}>{source}</span>}
               {x.text && from !== 'engine' && (x.by ? <span className="tag ai" role="img" aria-label={t('askClaude')}>AI</span> : <span className="tag ai">AI</span>)}
               <span className="ask-acts">
-                {inside && x.text && navigator.clipboard && <button type="button" onClick={copy}>{t(copied ? 'askCopied' : 'askCopy')}</button>}
-                {x.note && <button type="button" onClick={() => acts.current.retry(x)}>{t('retry')}</button>}
+                {x.text && navigator.clipboard && <button type="button" onClick={copy}>{t(copied ? 'askCopied' : 'askCopy')}</button>}
+                {(x.note || last) && <button type="button" onClick={() => acts.current.retry(x)}>{t('retry')}</button>}
               </span>
             </div>
             {votes && <p className="ask-votes">{votes}</p>}
@@ -365,7 +356,7 @@ function Words({ text, live, mute, steps, names, values, hot, onHot, before }: {
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5], TONES = [[10, 10, 11], [44, 245, 165], [242, 239, 230]]      // ink, mint, bone
 const SPARK = ['.....##.....', '.....##.....', '.....##.....', '....####....', '...######...', '############', '############', '...######...', '....####....', '.....##.....', '.....##.....', '.....##.....']
 /** The living mark of the AI: a ball in two tones that breathes while a light goes round it, with a spark in it. It goes round faster while an answer is written. */
-const Orb = memo(function Orb({ busy }: { busy: boolean }) {
+export const Orb = memo(function Orb({ busy }: { busy: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null), fast = useRef(busy)
   fast.current = busy
   useEffect(() => {
@@ -389,191 +380,6 @@ const Orb = memo(function Orb({ busy }: { busy: boolean }) {
   return <canvas ref={ref} width={24} height={24} aria-hidden="true" />
 })
 
-/** The wall is a picture of 1920 x 1080 fitted into the window; the dot stands in the same picture. */
-const stand = () => { const s = Math.min(innerWidth / 1920, innerHeight / 1080); return { '--s': s, '--x': `${Math.max(0, (innerWidth - 1920 * s) / 2)}px`, '--y': `${Math.max(0, (innerHeight - 1080 * s) / 2)}px` } as CSSProperties }
-
-// ------------------------------------------------------------- the chat on the big screen
-
-interface Props { arena: string; snap: Snapshot; pin: string; market: string | null; onNeedPin: () => void; scene?: Scene; onScene?: (s: Scene, market: string | null) => void }
-export function Ask({ arena, snap, pin, market, onNeedPin, scene = 'result', onScene }: Props) {
-  const { t } = useI18n()
-  const wide = useSyncExternalStore(...WIDE), roomy = useSyncExternalStore(...ROOMY)
-  const [stage, setStage] = useState<Stage>('dot'), open = stage === 'page', full = open && !roomy      // full: nothing of the room is left beside it
-  const [place, setPlace] = useState(stand)
-  const [draft, setDraft] = useState('')
-  const root = useRef<HTMLDivElement>(null), page = useRef<HTMLDivElement>(null), start = useRef<HTMLDivElement>(null)
-  const bar = useRef<HTMLFormElement>(null), box = useRef<HTMLTextAreaElement>(null), dot = useRef<HTMLButtonElement>(null)
-  const lift = useRef<DOMRect | null>(null), fresh = useRef(false), now$ = useRef<Stage>('dot'), leaving = useRef(false), wanted = useRef(0), moved$ = useRef(false)
-  // The question goes back into the box, the host types the PIN.
-  const chat = useChat({ arena, snap, pin, market, onPin: q => { setDraft(q); go('dot'); wanted.current = 1; onNeedPin() } }), { turns, halt } = chat
-
-  // ------------------------------------------------------------- open and close
-
-  const go = (to: Stage) => {
-    if (now$.current === to) return
-    now$.current = to; moved$.current = true
-    setStage(to)
-    if (to === 'page') { if (location.hash !== HASH) history.pushState(null, '', HASH) }
-    else if (location.hash === HASH) { leaving.current = true; history.back() }
-  }
-  /** Typing goes on with a mouse and keyboard; on a phone the keyboard would cover what there is to read. */
-  const settle = () => { if (!TOUCH[1]()) box.current?.focus({ preventScroll: true }); else if (now$.current === 'page') page.current?.focus({ preventScroll: true }) }
-  const press = () => { if (!pin) { wanted.current = 1; onNeedPin(); return } go('box') }
-  const ask = (text: string, from: HTMLElement, about?: About) => {
-    const q = text.trim().replace(/\s+/g, ' ')
-    if (!q) return
-    lift.current = from.getBoundingClientRect(); fresh.current = now$.current !== 'page'
-    chat.send(q, undefined, about); if (now$.current === 'page') settle(); else go('page')
-  }
-  const submit = () => { if (draft.trim()) { ask(draft, box.current!); setDraft('') } }
-  useOpener((about, from) => { if (pin) ask(t('l_explain'), from, about); else { wanted.current = 1; onNeedPin() } })
-  const acts = useRef<Acts>(null!)
-  acts.current = { ask, retry: x => { chat.send(x.q, x); settle() }, wall: onScene && ((s, m) => { onScene(s, m); if (full) go('dot') }) }
-
-  useEffect(() => {
-    if (location.hash === HASH) history.replaceState(null, '', location.pathname + location.search)
-    const moved = () => {
-      if (leaving.current) { leaving.current = false; if (now$.current === 'page') history.pushState(null, '', HASH); return }
-      go(location.hash === HASH ? 'page' : 'dot')
-    }
-    addEventListener('popstate', moved)
-    return () => removeEventListener('popstate', moved)
-  }, [])
-
-  // What a full page covers is out of reach. Beside the small page the wall goes on, with all its keys.
-  useEffect(() => {
-    const html = document.documentElement
-    if (stage === 'dot') delete html.dataset.ask; else html.dataset.ask = full ? 'full' : stage
-    const room = full ? document.getElementById('root') : null
-    if (room) room.inert = true
-    return () => { if (room) room.inert = false }
-  }, [stage, full])
-  useEffect(() => () => { delete document.documentElement.dataset.ask }, [])
-  useEffect(() => {
-    if (stage === 'dot') return
-    // In full screen Escape belongs to the browser, unless the page asks for it.
-    const keys = (navigator as { keyboard?: { lock?: (k: string[]) => Promise<void>; unlock?: () => void } }).keyboard
-    keys?.lock?.(['Escape']).catch(() => {})
-    return () => keys?.unlock?.()
-  }, [stage === 'dot'])   // eslint-disable-line
-
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (document.querySelector('dialog[open]') || e.isComposing) return
-      const el = e.target as Element, typing = !!el.matches?.('input, textarea, select')
-      const over = document.querySelector<HTMLElement>('.reveal, .bigqr, .codeshow')
-      if (over) { if (typing && e.key === 'Escape') over.click(); return }
-      if (e.key === 'Escape' && document.querySelector('.fig-tip') && el.closest?.('.fig')) return      // the chart puts its label away first
-      if (e.key === 'Escape') {
-        if (stage === 'dot') return
-        if (!halt()) go(BACK[stage])
-      } else if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === '/' || (full && /^\S$/.test(e.key)))) {
-        if (stage === 'dot') press(); else box.current!.focus()      // any letter typed over a full page belongs in the box
-        if (e.key !== '/') { e.stopPropagation(); return }
-      } else return
-      e.preventDefault(); e.stopPropagation()
-    }
-    addEventListener('keydown', key, true)
-    return () => removeEventListener('keydown', key, true)
-  })   // every render: cheaper than naming what it reads
-
-  // After the PIN panel has closed: 1 it was asked for, 2 it stands. Not `dialog[open]`: this runs once before the panel's own effect opens it.
-  useEffect(() => {
-    if (!wanted.current) return
-    if (document.querySelector('dialog')) wanted.current = 2
-    else if (wanted.current === 2 && pin) { wanted.current = 0; press() }
-  })
-
-  // The room sets its light again with every call; while a full page is open this has the last word.
-  const day = useRef<ReturnType<typeof setMood> | null>(null)
-  useEffect(() => {
-    if (!full) { if (day.current) setMood(day.current); day.current = null; return }
-    const id = setTimeout(() => { const before = setMood(DARK); if (before.light !== DARK.light) day.current = before })
-    return () => clearTimeout(id)
-  }, [full, snap, market])
-
-  // The dot beats twice when the verdict of a test turns.
-  const word = snap.markets.map(m => [m.id, m.pulse && `${m.pulse.verdict.v}${m.pulse.verdict.o}`] as const), said = useRef(word)
-  useEffect(() => {
-    const turned = word.some(([id, v]) => said.current.some(o => o[0] === id && o[1] && v && o[1] !== v))
-    said.current = word
-    if (turned && !still()) dot.current?.animate([{ scale: 1 }, { scale: 1.22 }, { scale: 1 }], { duration: 520, iterations: 2, easing: 'steps(6)' })
-  }, [word.join()])   // eslint-disable-line
-
-  // ------------------------------------------------------------- measures
-
-  useEffect(() => onSize(() => setPlace(stand())), [])
-  // The box grows with its text, and the cut follows what stands in it.
-  useLayoutEffect(() => {
-    const el = box.current!, p = page.current!
-    el.style.height = '0'
-    el.style.height = `${el.scrollHeight}px`
-    p.style.setProperty('--open', `${(start.current?.offsetHeight ?? 0) + bar.current!.offsetHeight}px`)
-  })
-  // The focus goes where the typing goes on. Not at the first drawing: the dot does not take the focus of the wall.
-  useLayoutEffect(() => { if (moved$.current) { if (stage === 'dot') dot.current?.focus({ preventScroll: true }); else settle() } }, [stage])   // eslint-disable-line
-
-  // A phone's keyboard covers the page instead of shrinking it.
-  useEffect(() => {
-    const v = visualViewport, el = root.current!
-    if (!v) return
-    const fit = () => {
-      const kb = innerHeight - v.height - v.offsetTop, on = v.scale === 1 && kb > 100      // less than that is no keyboard
-      el.style.setProperty('--vt', `${on ? v.offsetTop : 0}px`)
-      el.style.setProperty('--kb', `${on ? kb : 0}px`)
-    }
-    const all = [v, window]
-    fit()
-    all.forEach(x => { x.addEventListener('resize', fit); x.addEventListener('scroll', fit, { passive: true }) })
-    return () => all.forEach(x => { x.removeEventListener('resize', fit); x.removeEventListener('scroll', fit) })
-  }, [])
-
-  // The question travels from where it was asked to the top of its answer.
-  useLayoutEffect(() => {
-    const a = lift.current, el = chat.log.current!.querySelector<HTMLElement>('.now .ask-q')
-    lift.current = null
-    if (fresh.current) { fresh.current = false; chat.jump() }
-    if (!a || !el || still()) return
-    const b = el.getBoundingClientRect(), k = b.width / el.offsetWidth || 1
-    if (a.left < b.left - 200) return                    // asked from the wall, not from here
-    el.animate([{ transform: `translate(0, ${(a.top - b.top) / k}px) scale(.6)`, transformOrigin: '0 0' }, { transform: 'none', transformOrigin: '0 0' }], { duration: 300, easing: 'cubic-bezier(.32, .72, 0, 1)' })
-  }, [turns.length])   // eslint-disable-line
-
-  const end = turns.at(-1)
-  const still$ = useRef(snap)                         // the cards draw live only while somebody looks at them
-  if (stage !== 'dot') still$.current = snap
-  const cards = useMemo(() => quick(still$.current, market, scene, t), [still$.current, market, scene, t])
-  const keys = (e: Key$<HTMLTextAreaElement>) => {
-    if (e.nativeEvent.isComposing) return
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() }
-    else if (stage === 'box' && !draft && e.key === 'ArrowUp') { e.preventDefault(); start.current?.querySelector<HTMLElement>('.ask-cards button:last-child')?.focus() }
-  }
-  const shut = <button type="button" className="ask-x" aria-label={t('close')} onClick={() => { halt(); go('dot') }}>×</button>
-
-  return createPortal(
-    <div ref={root} className={`ask ask-wall ${wide ? 'on-wall' : ''} ${full ? 'full' : ''}`} style={wide ? place : undefined}>
-      <div ref={page} className={`ask-page s-${stage} ${open ? 'open' : ''}`} tabIndex={-1} aria-label={t('askDot')} role={stage === 'dot' ? 'group' : 'dialog'} aria-modal={full || undefined}>
-        <header className="ask-top" inert={!open}>
-          {end ? <button type="button" onClick={() => { chat.clear(); go('box') }}>{t('askNew')}</button> : <span />}
-          {shut}
-        </header>
-        <Talk chat={chat} snap={snap} here={market} acts={acts} inert={!open} />
-        {open && end && <Deeds x={end} snap={snap} acts={acts} go="askWall" />}
-        <div ref={start} className="ask-start" inert={stage !== 'box'}>
-          <div className="ask-top"><b className="display">{t('askDot')}</b>{shut}</div>
-          {end && <button type="button" className="ask-back" onClick={() => go('page')}><span>{t('askResume', { n: turns.length })}</span><i aria-hidden="true">↑</i></button>}
-          <Cards cards={cards} snap={still$.current} acts={acts} onLeave={() => box.current?.focus()} />
-        </div>
-        <form ref={bar} className="ask-bar" inert={stage === 'dot'} aria-label={t('askDot')} onSubmit={e => { e.preventDefault(); submit() }}>
-          <textarea ref={box} rows={1} maxLength={MAX} value={draft} placeholder={t('askPlace')} aria-label={t('askPlace')} enterKeyHint="send" autoComplete="off" onChange={e => setDraft(e.target.value)} onKeyDown={keys} />
-          <SendKey busy={chat.busy} text={draft} onStop={() => { halt(); settle() }} />
-        </form>
-        <button ref={dot} type="button" className="ask-orb" aria-label={t('askDot')} inert={stage !== 'dot'} onClick={press}><Orb busy={chat.busy} /></button>
-      </div>
-      <span className="ask-word" aria-hidden="true">{t('askDot')}</span>
-    </div>, document.body)
-}
-
 /** Send, or stop what is being written. Two elements: one that turned into a send button under the click would send what was typed meanwhile. */
 export function SendKey({ busy, text, onStop }: { busy: boolean; text: string; onStop: () => void }) {
   const { t } = useI18n(), some = !!text.trim()
@@ -586,21 +392,3 @@ export function SendKey({ busy, text, onStop }: { busy: boolean; text: string; o
     </>
   )
 }
-
-/** Questions that show the chart they will draw. Arrow keys walk them. */
-const Cards = memo(function Cards({ cards, snap, acts, onLeave }: { cards: Card[]; snap: Snapshot; acts: RefObject<Acts>; onLeave: () => void }) {
-  const { t } = useI18n()
-  const walk = (e: Key$<HTMLDivElement>) => {
-    const all = [...e.currentTarget.querySelectorAll('button')], to = all.indexOf(e.target as HTMLButtonElement) + ({ ArrowUp: -1, ArrowDown: 1 }[e.key] ?? NaN)
-    if (Number.isNaN(to)) return
-    e.preventDefault()
-    if (to >= all.length) onLeave(); else all[to]?.focus()
-  }
-  return (
-    <div className="ask-cards" role="group" aria-label={t('askMore')} onKeyDown={walk}>
-      {cards.map((c, n) => (
-        <button key={c.q} type="button" style={at(n)} onMouseDown={e => e.preventDefault()} onClick={e => acts.current.ask(c.q, e.currentTarget)}><span>{c.q}</span>{c.f && <Mini f={c.f} snap={snap} />}</button>
-      ))}
-    </div>
-  )
-}, (a, b) => a.cards === b.cards && a.snap === b.snap)

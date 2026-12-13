@@ -10,7 +10,7 @@
 .piece { position: relative; display: block; width: 100%; height: 100%; overflow: hidden; background: var(--ink); }
 .piece canvas { position: absolute; top: 0; left: 0; image-rendering: pixelated; } .piece.is-poster canvas { width: 100%; height: 100%; object-fit: cover; }
 .piece > :is(img, video) { display: block; width: 100%; height: 100%; object-fit: cover; } .piece > .block { width: 100%; height: 100%; font-size: 48px; }
-:is(.tile:last-child, .shares li:last-child, .f-line, .f-pic) .piece:not(.is-real):has(canvas)::after { content: 'AI'; position: absolute; right: 0; bottom: 0; padding: 2px 5px; font: 400 16px/1 var(--display); color: var(--bone); background: rgb(10 10 11 / .7); }
+:is(.tile, .shares li, .f-line, .f-pic) .piece:not(.is-real):has(canvas)::after { content: 'AI'; position: absolute; right: 0; bottom: 0; padding: 2px 5px; font: 400 16px/1 var(--display); color: var(--bone); background: rgb(10 10 11 / .7); }
 
 /* One of a few choices */
 .pick { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }

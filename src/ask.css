@@ -1,59 +1,10 @@
-/* The chat (ask.tsx). .ask carries the looks of a conversation, wherever it stands: on the big screen (.ask-wall, below) and in the assistant of the admin panel (admin/ai.css). */
+/* The chat (ask.tsx). .ask carries the looks of a conversation, the assistant (admin/ai.css) says where it stands. */
 .ask { --card: #1a1a1d; --tile: #29292e; --fq: 32px; --fa: 18px; --fs: 16px; --gap: 20px; --pad: 16px; --press: transform 140ms var(--e-out); --step: linear(.3 0 12.5%, .52 12.5% 25%, .69 25% 37.5%, .81 37.5% 50%, .9 50% 62.5%, .96 62.5% 75%, .99 75% 87.5%, 1 87.5% 100%); }   /* ease-out in eight steps */
-/* ------------------------------------------------------------- on the big screen: one element in the corner, cut down to a dot. Opening lifts the cut: first to a question box, then to a page. */
-.ask-wall { position: fixed; inset: 0; z-index: 45; pointer-events: none; }
-.ask-page {
-  --D: 60px; --H: 60px; --m: 16px; --mb: calc(16px + env(safe-area-inset-bottom, 0px));      /* the dot, the box, their place in the corner */
-  position: absolute; inset: var(--vt, 0px) 0 var(--kb, 0px); container-type: inline-size; pointer-events: auto;
-  display: grid; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr); background: var(--bg); color: var(--fg); outline: 0;
-  clip-path: inset(calc(100% - var(--mb) - var(--D)) var(--m) var(--mb) calc(100% - var(--m) - var(--D)) round calc(var(--D) / 2));
-  transform-origin: calc(100% - var(--m) - var(--D) / 2) calc(100% - var(--mb) - var(--D) / 2);
-  transition: clip-path 240ms var(--step);
-}
-.ask-page > * { grid-column: 1; } .ask-page > .ask-top { grid-row: 1; }
-.ask-page.s-box { clip-path: inset(calc(100% - var(--mb) - var(--open)) var(--m) var(--mb) var(--m) round 0px); }
-.ask-page.open { clip-path: inset(0 round 0px); transition-duration: 300ms; }
-/* Beside the wall the page is always ink, like the dot it came from. */
-.ask-wall:not(.full) .ask-page, .ask-word { --bg: var(--ink); --fg: var(--bone); --card: #1a1a1d; --tile: #29292e; --dust: #a3a19a; --rule: #34343a; --bad: #ff8a6b; }
 .ask button { font-weight: 600; transition: var(--press), background 140ms, color 140ms; }
 .ask button:active:not(:disabled) { transform: scale(.97); }
 .ask button > i { font-style: normal; }
 .pixels { display: block; width: 100%; height: 100%; }
 
-/* ------------------------------------------------------------- the dot. It goes to the left end of the box and stays there as its mark. */
-.ask .ask-orb { position: absolute; z-index: 3; right: var(--m); bottom: var(--mb); width: var(--D); height: var(--D); transform-origin: 50% 50%; translate: calc(var(--D) + 2 * var(--m) - 100cqw) calc((var(--D) - var(--H)) / 2); scale: .667; transition: translate 240ms var(--step), scale 240ms var(--step), transform 140ms var(--e-out); }
-.ask .s-dot .ask-orb { translate: none; scale: 1; }
-.ask-orb canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
-.ask .s-dot .ask-orb:active { transform: scale(.9); }
-.ask-orb:focus-visible { outline: 0; } .s-dot .ask-orb:focus-visible canvas { filter: contrast(1.6); }
-.ask-word { position: absolute; right: calc(16px + 60px + 8px); bottom: calc(16px + env(safe-area-inset-bottom, 0px) + 8px); height: 44px; display: grid; place-items: center; padding: 0 16px; font-weight: 650; font-size: 18px; white-space: nowrap; background: var(--bg); color: var(--fg); clip-path: inset(0 0 0 100%); transition: clip-path 160ms var(--step); }
-.ask:has(.s-dot .ask-orb:is(:hover, :focus-visible)) .ask-word { clip-path: inset(0); }
-
-/* ------------------------------------------------------------- the box: one calm field */
-.ask-bar { position: relative; z-index: 2; grid-row: 4; display: flex; align-items: flex-end; margin: 0 var(--m) var(--mb); padding-left: calc(var(--H) + 4px); background: var(--card); color: var(--fg); outline: 0; transition: opacity 120ms linear; }
-.ask .s-dot :is(.ask-bar, .ask-start) { opacity: 0; transition: opacity 120ms linear 80ms; }
-.ask-bar textarea { --line: 26px; flex: 1; min-width: 0; min-height: var(--H); max-height: calc(var(--H) + 3 * var(--line)); padding: calc((var(--H) - var(--line)) / 2) 0; font: 400 var(--fa)/var(--line) var(--text); color: var(--fg); background: none; border: 0; border-radius: 0; outline: 0; resize: none; caret-color: var(--go); scrollbar-width: none; }
-.ask-bar textarea::placeholder { color: var(--dust); opacity: 1; }
-.ask-n { flex: none; padding-left: 8px; font-size: var(--fs); line-height: var(--H); color: var(--dust); font-variant-numeric: tabular-nums; }
-.ask-bar .ask-send { flex: none; align-self: stretch; width: var(--H); display: grid; place-items: center; color: var(--dust); } .ask-bar .ask-send.on { background: var(--go); color: var(--ink); }
-.ask-send .pixels { width: 21px; height: 21px; transition: var(--press); } .ask-stop { width: 18px; height: 18px; background: currentColor; transition: var(--press); }
-.ask-bar .ask-send:active:not(:disabled) { transform: none; } .ask-send:active > * { transform: scale(.82); }
-.ask-send:focus-visible { outline-offset: -7px; } .ask-send.on:focus-visible { outline-color: var(--ink); }
-
-.ask-top { display: flex; align-items: center; gap: 4px; min-height: 56px; padding: env(safe-area-inset-top, 0px) 4px 0 var(--pad); }
-.ask-top :first-child { margin-right: auto; } .ask-top b { font-size: 26px; line-height: 1; } .ask-page > .ask-top { padding-left: calc(var(--pad) - 10px); }
-.ask-top button { min-width: 48px; min-height: 48px; padding: 0 10px; font-size: var(--fs); }
-.ask .ask-x { font: 400 34px/1 var(--display); }
-.ask-start { grid-area: 1 / 1 / 4 / 2; z-index: 1; align-self: end; margin: 0 var(--m); background: var(--bg); transition: opacity 120ms linear; }
-.ask-page.open .ask-start { visibility: hidden; opacity: 0; } .ask-page:not(.open) > :is(.ask-top, .ask-log) { visibility: hidden; }
-.ask-start .ask-back { display: flex; justify-content: space-between; align-items: center; gap: 16px; width: 100%; min-height: 52px; margin-bottom: 8px; padding: 8px 16px; font-size: var(--fs); background: var(--fg); color: var(--bg); text-align: left; }
-
-/* ------------------------------------------------------------- questions that show their chart */
-.ask-cards { display: grid; gap: 8px; }
-.ask-cards button { display: grid; grid-template-columns: minmax(0, 1fr) var(--fig, 60px); align-items: center; gap: 16px; min-height: 60px; padding: 8px 16px; text-align: left; line-height: 1.25; font-size: var(--fa); background: var(--card); color: var(--fg); }
-.ask-cards button > span:only-child { grid-column: 1 / -1; }
-.ask-cards button:focus-visible, .ask-more button:focus-visible, .ask-old > button:focus-visible { outline-offset: -5px; }
-.s-box .ask-cards button { animation: ask-rise 160ms steps(4) calc(60ms + var(--n) * 40ms) backwards; }
 @keyframes ask-rise { from { transform: translateY(32px); opacity: 0; } }
 @keyframes ask-blink { 50% { opacity: 0; } }
 .ask-cur { display: inline-block; width: .5em; height: 1em; vertical-align: -.14em; background: var(--go); }
@@ -70,7 +21,7 @@
 .ask-turn.now { min-height: 100cqh; padding-bottom: 16px; }               /* room for the newest question to reach the top */
 /* On a full page the light of the room never runs through small text: ink lies behind it and steps out in cells at its edge. */
 .ask-turn { isolation: isolate; } .ask-figs, .ask-side { position: relative; }
-.full :is(.ask-figs, .ask-side)::before {
+.is-big :is(.ask-figs, .ask-side)::before {
   content: ''; position: absolute; z-index: -1; inset: -24px -32px; background: var(--bg); pointer-events: none;
   mask: conic-gradient(#000 25%, transparent 0 50%, #000 0 75%, transparent 0) 0 0 / 16px 16px, linear-gradient(#000 0 0) 50% / calc(100% - 32px) calc(100% - 32px) no-repeat;
 }
@@ -91,7 +42,7 @@
 .ask-k.on { background: var(--k, var(--fg)); color: var(--ink); } .ask-k:not(.k-A, .k-B, .k-C).on { color: var(--bg); }
 .ask-k:focus-visible { outline-offset: 1px; }
 .ask-lead { font-weight: 650; } .ask-mean { font-size: var(--fa); line-height: 1.45; animation: fade 160ms var(--e-out); } .ask-mean b { font-weight: 650; }
-.ask-do { display: flex; gap: 8px; animation: fade 160ms var(--e-out); } .ask-do button { flex: 1 1 auto; min-height: 48px; padding: 6px 10px; font-size: var(--fs); line-height: 1.15; background: var(--card); } .ask-page > .ask-do { grid-row: 3; margin: 0 var(--pad) 8px; }
+.ask-do { display: flex; gap: 8px; animation: fade 160ms var(--e-out); } .ask-do button { flex: 1 1 auto; min-height: 48px; padding: 6px 10px; font-size: var(--fs); line-height: 1.15; background: var(--card); }
 .ask-note { font-weight: 600; font-size: var(--fa); }
 .ask-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; font-size: var(--fs); color: var(--dust); animation: fade 160ms var(--e-out); }
 .ask-votes { font-size: 13px; color: var(--dust); }
@@ -101,7 +52,6 @@
 .ask-acts button { min-width: 44px; min-height: 44px; padding: 0 10px; color: var(--fg); }
 .ask-more { display: grid; gap: 8px; margin-top: auto; }
 .ask-more button { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 56px; padding: 8px 16px; text-align: left; line-height: 1.25; background: var(--card); animation: ask-rise 160ms steps(4) calc(var(--n) * 40ms) backwards; }
-.ask-page .ask-latest { position: absolute; left: 50%; bottom: calc(var(--H) + var(--mb) + 16px); translate: -50% 0; min-height: 48px; padding: 0 20px; background: var(--fg); color: var(--bg); animation: fade 160ms var(--e-out); }
 /* An older question: one line, its chart a few pixels big */
 .ask-old > button { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; min-height: 48px; text-align: left; }
 .ask-old > button > span { grid-column: 2; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } .ask-old time { font-size: var(--fs); font-weight: 400; color: var(--dust); font-variant-numeric: tabular-nums; }
@@ -157,22 +107,15 @@ html[lang=ro] .plan-v { font-size: 15px; } .v-rework { background: var(--tile); 
 .explain:active { transform: scale(.9); } .explain:focus-visible { opacity: 1; } .explain .pixels { width: 20px; height: 24px; }
 
 @media (hover: hover) and (pointer: fine) {
-  :is(.ask-cards, .ask-more, .ask-do) button:hover { background: var(--tile); } .explain:hover { opacity: 1; }
+  :is(.ask-more, .ask-do) button:hover { background: var(--tile); } .explain:hover { opacity: 1; }
   .ask :is(.ask-acts, .ask-old) button:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
 }
-/* A full page: the room leaves, its light stays. The header of the wall stays too. */
-.full .ask-page.open { background: transparent; transition: clip-path 300ms var(--step), background 240ms linear 300ms; } .full .ask-bar { --card: #1a1a1d; --fg: var(--bone); --dust: #a3a19a; }
-html[data-ask=full] #root :is(.stack > *, .wall > :not(.w-top, .lane), .lane > *) { opacity: 0; visibility: hidden; transition: opacity 160ms var(--e-out), visibility 0s 300ms; }
-html[data-ask=full]:has(.stack) { overflow: hidden; }
-/* What would look out from behind the box or the small page by a few pixels rests while it is open. */
-@media (max-width: 699px) { html[data-ask=box] .stack .w-scenes > * { visibility: hidden; } }
-@media (min-width: 900px) and (max-width: 1099px) and (max-height: 700px) { html[data-ask=page] .stack .tools { visibility: hidden; } html[data-ask=page] .ask::after { content: ''; position: fixed; inset: 0 0 0 auto; width: 18px; background: var(--ink); } }
 
-.ask .fig .chart-page { grid-template-columns: minmax(0, 1fr) 20px 122px; } .ask .fig .end > span:last-child { display: block; white-space: nowrap; text-overflow: ellipsis; }      /* one line each: a second one would run into the next number */
+.ask .fig .chart-x [style] { top: 1.25em; }      /* under the ends of the axis, never on them */
+.ask .fig .chart-page { grid-template-columns: minmax(0, 1fr) 20px max(min(38%, 138px), 28%); } .ask .fig .end > span:last-child { display: block; white-space: nowrap; text-overflow: ellipsis; }      /* one line each: a second one would run into the next number */
 
 /* Duo closed and other short screens */
 @media (max-height: 620px) and (max-width: 899px) {
-  .ask-page { --H: 52px; --fq: 26px; --fa: 16px; --gap: 12px; } .ask-top { min-height: 48px; }
   .fig figcaption { display: none; } .ask-frame { height: 152px; }
   .ask .fig .cmp { gap: 8px; } .ask .fig .cmp .cmp-o { grid-template-columns: 28px minmax(0, 1fr); gap: 2px 10px; align-items: center; } .ask .fig .cmp .cmp-o > .block { grid-row: 1 / 3; grid-column: 1; } .ask .fig .cmp :is(.cmp-name, .cmp-s) { display: none; }
   .fig :is(.mo-says, .au .tag, .v-key, .au-n) { display: none; } .fig .mo svg { height: 28px; } .fig .mo { gap: 10px; } .fig .au-stack i { height: 4px; } .fig .au-stack { gap: 1px; } .fig .tree svg { height: 130px; margin-top: 4px; } .fig td { padding-top: 2px; padding-bottom: 2px; }
@@ -183,40 +126,14 @@ html[data-ask=full]:has(.stack) { overflow: hidden; }
 }
 @media (max-width: 699px) { .ask-acts { flex-basis: 100%; } .fig .mo-says { min-height: 0; } }
 /* ------------------------------------------------------------- small, and on a phone: one thing at a time. Nothing under 16 px, and of a table only who and the number that counts. */
-.ask-wall .ask-latest { bottom: calc(var(--H) + var(--mb) + 72px); }
 .ask .fig :is(th, .cmp-l, .end > span:last-child, .tag, .mo-end > span, .mo-says, .au-name, .au-n, .plan-o, .tree-top) { font-size: var(--fs); line-height: 1.15; } .ask .fig .grid::before { font-size: 16px; left: -26px; top: -7px; }
 .ask .fig .au-stack i { height: 6px; } .ask .fig .v-key { font-size: var(--fs); gap: 6px 14px; }
 .ask .fig .cmp .cmp-r { grid-template-columns: 8.1em 1fr 48px; font-size: var(--fs); }
 .ask :is(.on-ears :is(th, td):nth-child(n + 3), .on-zero :is(th, td):nth-child(4), .on-makers :is(th, td):nth-child(3)) { display: none; }
-/* ------------------------------------------------------------- small: a page in the corner, beside what it speaks about */
-@media (min-width: 700px) {
-  .ask-wall .ask-page { --m: 0px; --mb: 0px; inset: auto 24px calc(24px + var(--kb, 0px)) auto; width: 440px; height: min(78%, 100% - 48px - var(--kb, 0px)); }
-  .ask-word { right: 92px; bottom: 32px; }
-  .ask .fig .is-poster .mo-end .block + span { grid-column: 1 / -1; }
-}
-/* Duo open: the right half, nothing on the hinge */
-@media (min-width: 900px) and (max-width: 1099px) and (max-height: 700px) { .ask-wall .ask-page { width: calc(50vw - 36px); height: calc(100% - 36px); inset: auto 18px 18px auto; } .ask .fig .chart-page { zoom: .8; grid-template-columns: minmax(0, 1fr) 20px 150px; } .ask .fig .end > span:last-child { font-size: 20px; } .ask-word { right: 86px; bottom: 26px; } }
-
-/* ------------------------------------------------------------- the wall: both sizes are drawn at one and a half times, to be read from the sofa. 1280 x 720 of its own pixels. */
-.on-wall.ask { inset: auto; left: var(--x); top: var(--y); width: 1920px; height: 1080px; transform: scale(var(--s)); transform-origin: 0 0; }
-.on-wall.ask .ask-page { --D: 48px; --H: 44px; --fa: 18px; --fs: 17.4px; --gap: 14px; zoom: 1.5; }
-.on-wall.ask .ask-page { --fq: 30px; width: 373.4px; height: 612px; inset: auto 16px 16px auto; }
-.on-wall .ask-word { right: 108px; bottom: 36px; height: 48px; font-size: 26px; padding: 0 20px; }
-
-/* "Who knew first?" is as wide as the whole wall; beside the page it takes the room that is left. */
-html[data-ask=page] body .wall .sc-ears, html[data-ask=page] body .wall .sc-ears .s-foot { grid-template-columns: minmax(0, 1fr); } html[data-ask=page] body .wall .is-ears { width: 100%; } html[data-ask=page] body .wall .is-ears li { gap: 24px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) auto; } html[data-ask=page] body .wall .is-ears .display { font-size: 40px; } html[data-ask=page] body .wall .sc-ears .s-foot > p { max-width: none; font-size: 34px; }
-
-/* A big screen is read from further away: everything at twice its size instead, and the wall makes room. 960 x 540 of its own pixels. */
-@media (min-width: 1600px) {
-  .on-wall.ask .ask-page { --D: 36px; --m: 12px; --mb: 12px; zoom: 2; } .on-wall.ask .ask-page:not(.s-dot) .ask-orb { scale: .9; }
-  .on-wall.ask .ask-page { --m: 0px; --mb: 0px; --fq: 26px; --fa: 17.4px; --gap: 10px; width: 373px; height: 516px; inset: auto 12px 12px auto; }
-  .on-wall.ask .fig-in { zoom: .8; } .on-wall.ask .fig .chart-page { grid-template-columns: minmax(0, 1fr) 20px 132px; } .on-wall.ask .ask-top { min-height: 44px; } .on-wall.ask .fig .cmp { gap: 8px; } .on-wall.ask .fig .au-name { min-height: 0; }
-  html[data-ask=page] body .wall .scene { right: 810px; --pic: 200px; } html[data-ask=page] body .wall .w-scenes { left: 720px; } html[data-ask=page] body .wall .w-scenes button { padding: 0 8px; } html[lang=ro][data-ask=page] body .wall .w-scenes { left: 680px; gap: 4px; } html[lang=ro][data-ask=page] body .wall .w-scenes button { padding: 0 5px; }
-}
+@media (min-width: 700px) { .ask .fig .is-poster .mo-end .block + span { grid-column: 1 / -1; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .ask-page.open > :not(.ask-bar, .ask-start, .ask-orb) { animation: fade .15s; }
   .ask :is(.ask-w, .ask-foot, .ask-cur, .fig-ask, .plan-v) { animation: none !important; }
-  .ask :is(.ask-cards, .ask-more) button { animation-name: fade; } .ask-frame i { animation: none !important; transform: none; }
+  .ask .ask-more button { animation-name: fade; } .ask-frame i { animation: none !important; transform: none; }
 }
 @media print { .ask { display: none; } }

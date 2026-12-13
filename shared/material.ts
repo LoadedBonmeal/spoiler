@@ -51,7 +51,7 @@ export const FILMS: Record<string, Film> = {
   't-crowd': { name: x('The Crowd', 'Mulțimea'), dur: 8000, bed: 'clapback', shots: [[0, 'crowd'], [4, 'face'], [6, 'crowd'], [7.2, 'text', x('US', 'NOI')]] },
   't-drop': { name: x('The Drop', 'Drop-ul'), dur: 8000, bed: 'last-rave', shots: [[0, 'crowd'], [3, 'cut'], [3.1, 'hands'], [7, 'text', x('DROP')]] },
   't-morning': { name: x('The Morning After', 'A doua zi'), dur: 8000, bed: 'slow-burn', shots: [[0, 'sea'], [6, 'text', x('SEE YOU', 'PE CURÂND')]] },
-  'ad-dare': { name: x('The Dare', 'Provocarea'), dur: 6000, bed: 'clapback', shots: [[0, 'run'], [2.5, 'cut'], [3, 'hands'], [5, 'text', x('DARE YOU', 'AI CURAJ?')]] },
+  'ad-dare': { name: x('The Dare', 'Curajul'), dur: 6000, bed: 'clapback', shots: [[0, 'run'], [2.5, 'cut'], [3, 'hands'], [5, 'text', x('DARE YOU', 'AI CURAJ?')]] },
   'ad-dayoff': { name: x('The Day Off', 'Ziua liberă'), dur: 6000, bed: 'ballad', shots: [[0, 'sea'], [3, 'face'], [5, 'text', x('TAKE IT', 'IA-ȚI LIBER')]] },
 }
 export const POSTERS: Record<string, { name: Text; words?: Text }> = {

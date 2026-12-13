@@ -37,7 +37,7 @@ export function tube(box: HTMLElement, said: (s: TubeState, error?: number) => v
   const hole = box.appendChild(document.createElement('div'))
   const say = (s: TubeState, error?: number) => { if (!over) said(s, error) }
   const wait = () => { clearTimeout(late); late = setTimeout(() => say(yt ? 'late' : 'fail'), PATIENCE) }
-  const hold = () => { clearTimeout(late); if (start) late = setTimeout(() => say('ask'), 3500) }      // a browser that says nothing about holding it back
+  const hold = () => { clearTimeout(late); if (start) late = setTimeout(() => say(state === 5 ? 'ask' : 'late'), PATIENCE) }      // 5: its picture with the red button is there. Before that it loads, or an advertisement does; a browser that holds it back says so itself
   // A finger inside YouTube's frame is nothing the page hears of, only that the focus has gone there.
   const press = () => setTimeout(() => { if (yt && state !== 1 && box.contains(document.activeElement)) { touched = true; wait() } })
   addEventListener('blur', press)
@@ -49,7 +49,7 @@ export function tube(box: HTMLElement, said: (s: TubeState, error?: number) => v
       width: '100%', height: '100%', host: 'https://www.youtube-nocookie.com',
       playerVars: { autoplay: 0, controls: +controls, disablekb: 1, fs: 0, playsinline: 1, rel: 0, iv_load_policy: 3, origin: location.origin },
       events: {
-        onReady: () => { if (over) return p.destroy(); yt = p; hold(); send() },
+        onReady: () => { if (over) return p.destroy(); yt = p; box.dataset.ready = ''; hold(); send() },      // data-ready: until then our own picture can stand there
         onStateChange: ({ data }: { data: number }) => {
           if (over || ((data === 0 || data === 2) && !ran)) return      // this is still said of the video before
           state = data; since = performance.now(); seen = yt?.getCurrentTime() ?? 0
@@ -80,6 +80,6 @@ export function tube(box: HTMLElement, said: (s: TubeState, error?: number) => v
     // YouTube says where it is about four times a second. Between two of its answers our own clock goes on.
     at() { const now = yt?.getCurrentTime() ?? 0; if (now !== seen) { seen = now; since = performance.now() } return 1000 * seen + (state === 1 ? Math.min(400, performance.now() - since) : 0) },
     long: () => 1000 * (yt?.getDuration() ?? 0),
-    end() { over = true; clearTimeout(late); clearTimeout(back); removeEventListener('blur', press); try { yt?.destroy() } catch { /* it is gone already */ } box.replaceChildren() },
+    end() { over = true; clearTimeout(late); clearTimeout(back); removeEventListener('blur', press); delete box.dataset.ready; try { yt?.destroy() } catch { /* it is gone already */ } box.replaceChildren() },
   }
 }

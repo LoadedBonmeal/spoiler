@@ -4,7 +4,7 @@ import { sentences } from '../shared/ask.ts'
 import { group, planOf, reason, VERDICT } from '../shared/brief.ts'
 import { drawable, zoneName, type About, type Figure as Fig } from '../shared/figures.ts'
 import { backing, pct, type Lang, type Letter, type Market, type Snapshot } from '../shared/game.ts'
-import { cut, Let, toneOf } from './admin/charts/pix.tsx'
+import { Let, toneOf } from './admin/charts/pix.tsx'
 import { useI18n, type I18n, type Key } from './i18n.ts'
 import { still } from './kit.tsx'
 import { Pct, useShown } from './parts.tsx'
@@ -90,12 +90,28 @@ export function Figure({ snap, again, drawn, plain, lit, onLight, onAsk, childre
   const m = snap.markets.find(x => x.id === f.market), b = snap.markets.find(x => x.id === f.other), about = (mark: string): Point => ({ ...f, ...read(mark) })
 
   // ------------------------------------------------------------- marks
+  /** The steps of the forecast have no element of their own: they are read from where the pointer is over the plot. */
+  const calls = f.kind === 'line' && m ? steps(m) : []
+  const plot = () => box.current?.querySelector<HTMLElement>('.plot')
   const scale = () => { const el = box.current!; return el.getBoundingClientRect().width / el.offsetWidth || 1 }
   const place = (r: { left: number; top: number; width: number; height: number }) => { const b = box.current!.getBoundingClientRect(), k = scale(); return { x: (r.left + r.width / 2 - b.left) / k, y: (r.top - b.top) / k, h: r.height / k } }
-  const find = (e: { target: EventTarget }): Spot | null => { const el = (e.target as Element).closest<HTMLElement>('[data-mark]'); return el && { mark: el.dataset.mark!, ...place(el.getBoundingClientRect()) } }
+  const stepAt = (n: number, o: number): Spot => {
+    const r = plot()!.getBoundingClientRect(), line = (g: number) => plot()!.querySelector(`[data-g="${g}"]`)!.getBoundingClientRect(), hi = line(75), lo = line(25)
+    const i = calls[n], p = m!.history[i][o + 1], y = lo.top + lo.height / 2 - ((p - 0.25) / 0.5) * (lo.top - hi.top)
+    return { mark: `i=${i}&o=${o}`, ...place({ left: r.left + Math.min(1, (n + 1) / Math.max(8, calls.length + 1)) * r.width, top: y, width: 0, height: 0 }) }
+  }
+  const find = (e: { target: EventTarget; clientX: number; clientY: number }): Spot | null => {
+    const el = (e.target as Element).closest<HTMLElement>('[data-mark]')
+    if (el) return { mark: el.dataset.mark!, ...place(el.getBoundingClientRect()) }
+    const r = calls.length && (e.target as Element).closest('.plot') ? plot()!.getBoundingClientRect() : null
+    if (!r) return null
+    const n = Math.max(0, Math.min(calls.length - 1, Math.round(((e.clientX - r.left) / r.width) * Math.max(8, calls.length + 1)) - 1))
+    const b = box.current!.getBoundingClientRect(), y = (e.clientY - b.top) / scale()
+    return [0, 1, 2].slice(0, m!.outcomes.length).map(o => stepAt(n, o)).reduce((x, z) => (Math.abs(z.y - y) < Math.abs(x.y - y) ? z : x))
+  }
   const light = (s: Spot | null) => { setSpot(s); onLight?.(s && s.mark) }
   const over = (e: PointerEvent) => { if (pinned || e.pointerType !== 'mouse') return; const s = find(e); if (s?.mark !== spot?.mark) light(s) }
-  const press = (e: { target: EventTarget }) => { if ((e.target as Element).closest('button')) return; const s = find(e); light(s); setPinned(!!s) }
+  const press = (e: { target: EventTarget; clientX: number; clientY: number }) => { if ((e.target as Element).closest('button')) return; const s = find(e); light(s); setPinned(!!s) }
   // Arrow keys walk the marks of the chart that has the focus.
   const keys = (e: KeyboardEvent) => {
     const go = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
@@ -103,10 +119,13 @@ export function Figure({ snap, again, drawn, plain, lit, onLight, onAsk, childre
     if ((e.key === 'Enter' || e.key === ' ') && e.target === box.current && spot) { e.preventDefault(); setPinned(true); return }
     if (!go || (e.target !== box.current && !(e.target as Element).closest('.fig-ask'))) return
     e.preventDefault(); e.stopPropagation(); setPinned(false)
-    // In the leaning of a room one step to the side is the next answer, for the same option. An answer may fill several columns.
-    const all = [...box.current!.querySelectorAll<HTMLElement>('[data-mark]')], same = (x: HTMLElement) => x.dataset.mark === spot?.mark, side = f.kind === 'line' && /Left|Right/.test(e.key) ? m!.outcomes.length : 1
-    const n = go > 0 ? all.findLastIndex(same) : all.findIndex(same), el = all[n < 0 ? (f.kind === 'line' ? all.length - m!.outcomes.length : 0) : (n + go * side + all.length) % all.length]
-    if (el) light({ mark: el.dataset.mark!, ...place(el.getBoundingClientRect()) })
+    if (calls.length) {
+      const now = spot ? read(spot.mark) : { i: calls.at(-1), o: 0 }, n = calls.indexOf(now.i!), side = e.key === 'ArrowUp' || e.key === 'ArrowDown'
+      light(stepAt(side ? n : Math.max(0, Math.min(calls.length - 1, spot ? n + go : n)), side ? ((now.o ?? 0) + go + m!.outcomes.length) % m!.outcomes.length : now.o ?? 0))
+    } else {
+      const all = [...box.current!.querySelectorAll<HTMLElement>('[data-mark]')], n = all.findIndex(x => x.dataset.mark === spot?.mark), el = all[(n + go + all.length) % all.length]
+      if (el) light({ mark: el.dataset.mark!, ...place(el.getBoundingClientRect()) })
+    }
     box.current!.focus()
   }
   useEffect(() => { if (pinned) slab.current?.focus({ preventScroll: true }) }, [pinned, spot])
@@ -159,6 +178,7 @@ export function Figure({ snap, again, drawn, plain, lit, onLight, onAsk, childre
         <div className={`fig-tip ${tip.y < 100 ? 'under' : ''}`} style={{ '--x': `${tip.x}px`, '--y': `${tip.y < 100 ? tip.y + tip.h : tip.y}px`, '--l': `${tip.x}fr`, '--r': `${Math.max(1, box.current!.offsetWidth - tip.x)}fr` } as CSSProperties}>
           <div><span role="status">{word.says}</span>
           {pinned && spot && onAsk && <button ref={slab} type="button" className="fig-ask" onClick={e => { const { k: _, m: row, ...a } = about(spot.mark); onAsk(t(word.ask), row ? rowAbout(snap.markets[row - 1]) : a, e.currentTarget); light(null); setPinned(false) }}>{t(word.ask)}<i aria-hidden="true">→</i></button>}</div>
+          {calls.length > 0 && spot && <i className="fig-dot" />}
         </div>
       )}
     </figure>
@@ -166,6 +186,11 @@ export function Figure({ snap, again, drawn, plain, lit, onLight, onAsk, childre
 }
 /** "o=1" names the whole option, so it covers "o=1&k=belief" too. */
 export const covers = (k: string, mark: string) => { const want = [...new URLSearchParams(k)], has = new URLSearchParams(mark); return want.every(([n, v]) => has.get(n) === v) }
+/** The calls the forecast draws, as places in m.history. A long night keeps every second one, then every third: the same rule as in Chart. */
+function steps(m: Market) {
+  const n = m.history.length, every = Math.ceil(n / 50) || 1
+  return m.history.map((_, i) => i).filter(i => (i + 1) % every === 0 || i === n - 1)
+}
 
 // ------------------------------------------------------------- the same chart in a few pixels
 
@@ -176,10 +201,13 @@ function dots(f: Fig, s: Snapshot): Dot[] {
   const m = s.markets.find(x => x.id === f.market), r = m?.pulse, three = [0, 1, 2]
   const pairs = (a: number[], b: number[]): Dot[] => three.flatMap(o => [[0, o * 7, Math.max(1, Math.round(a[o] * W)), 2, ABC[o], 0.4], [0, o * 7 + 2, Math.max(1, Math.round(b[o] * W)), 2, ABC[o]]] as Dot[])
   const bars = (v: number[], h: number): Dot[] => v.map((x, n) => [0, n * (h + 1), Math.max(1, Math.round((x / Math.max(...v)) * W)), h, ''] as Dot)
-  const leaning = (x: Market, from: number, w: number): Dot[] => Array.from({ length: w }, (_, c) => { let y = 0; return cut(x.history[Math.round((c / (w - 1)) * (x.history.length - 1))].slice(1), H).map((h, o): Dot => { y += h; return [from + c, y - h, 1, h, ABC[o]] }) }).flat()
+  const curve = (x: Market, from: number, w: number): Dot[] => {
+    const rows = [[0, 1 / 3, 1 / 3, 1 / 3], ...x.history], y = (c: number, o: number) => Math.round((1 - rows[Math.round((c / (w - 1)) * (rows.length - 1))][o + 1]) * (H - 1))
+    return three.flatMap(o => Array.from({ length: w }, (_, c): Dot => { const a = y(Math.max(0, c - 1), o), b = y(c, o); return [from + c, Math.min(a, b), 1, Math.abs(a - b) + 1, ABC[o]] }))
+  }
   switch (f.kind) {
-    case 'line': return leaning(m!, 0, W)
-    case 'pair': return [...leaning(m!, 0, 14), ...leaning(s.markets.find(x => x.id === f.other)!, 16, 14)]
+    case 'line': return curve(m!, 0, W)
+    case 'pair': return [...curve(m!, 0, 14), ...curve(s.markets.find(x => x.id === f.other)!, 16, 14)]
     case 'heads': return pairs(m!.outcomes.map(o => backing(m!, o)), m!.outcomes.map(o => o.p))
     case 'trusted': return pairs(r!.heads, r!.headsT)
     case 'moments': return m!.kind === 'poster'

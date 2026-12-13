@@ -31,7 +31,8 @@ export function useIn<T extends Element>(key: string | number | null = 0): RefOb
  */
 export function travel(from: HTMLElement | null | undefined, change: () => void, to: () => HTMLElement | null | undefined): void {
   if (!from || calm() || !document.startViewTransition) { change(); return }
-  from.style.viewTransitionName = 'pic'
+  const root = document.documentElement
+  from.style.viewTransitionName = 'pic'; root.dataset.dir = 'pic'
   let end: HTMLElement | null | undefined
   const move = document.startViewTransition(() => {
     flushSync(change)
@@ -40,7 +41,17 @@ export function travel(from: HTMLElement | null | undefined, change: () => void,
     if (end) end.style.viewTransitionName = 'pic'
   })
   move.ready.catch(() => {})
-  void move.finished.catch(() => {}).then(() => { if (end) end.style.viewTransitionName = '' })
+  void move.finished.catch(() => {}).then(() => { if (end) end.style.viewTransitionName = ''; if (root.dataset.dir === 'pic') delete root.dataset.dir })
+}
+
+/** The next screen comes down over this one in steps, like paper out of a printer. */
+export function print(change: () => void): void {
+  if (calm() || !document.startViewTransition) { flushSync(change); return }
+  const root = document.documentElement
+  root.dataset.dir = 'print'
+  const move = document.startViewTransition(() => flushSync(change))
+  move.ready.catch(() => {})
+  void move.finished.catch(() => {}).then(() => { if (root.dataset.dir === 'print') delete root.dataset.dir })
 }
 
 /** Runs a change that puts children of `box` in other places, and lets each slide from its old place to the new one. */

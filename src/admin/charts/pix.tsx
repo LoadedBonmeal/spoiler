@@ -7,7 +7,7 @@ import { beat, still } from '../../kit.tsx'
 import { useIn } from '../../motion.ts'
 import { draw, drawWord, faceOf, wordOf } from '../../parts.tsx'
 import { COLOR } from '../../sky.tsx'
-import { drawAct, drawPoster, drawStill, isPoster, onArt } from '../../stage.ts'
+import { dot, drawAct, drawPoster, drawStill, isPoster, onArt } from '../../stage.ts'
 import { best, cut, de } from './sums.ts'
 import './charts.css'
 
@@ -29,10 +29,6 @@ const vars = (x: Record<string, string | number>) => x as CSSProperties
 export const Let = ({ l, size = 24 }: { l: L; size?: number }) => <i className={size ? 'px-let' : 'px-let block'} data-l={l ?? undefined} style={size ? { width: size, height: size, fontSize: Math.round(size * 0.8) } : undefined} aria-hidden="true">{l === 'N' ? '–' : l}</i>
 /** Letter and name, on one line or two. */
 export const Name = ({ m, i, size }: { m: Market; i: number; size?: number }) => <span className="px-name" title={m.outcomes[i].name[useI18n().lang]}><Let l={toneOf(m, i)} size={size} /><b>{m.outcomes[i].name[useI18n().lang]}</b></span>
-/** A step in tone with a title. aside: what stands at its right end, such as a switch. */
-export const Blk = ({ title, aside, className = '', children }: { title?: ReactNode; aside?: ReactNode; className?: string; children: ReactNode }) => (
-  <section className={`px-blk ${className}`}>{(title || aside) && <header>{title && <h2>{title}</h2>}{aside}</header>}{children}</section>
-)
 /** The one sentence under a chart. b: its first clause, which says it all. */
 export const Take = ({ b, children }: { b: ReactNode; children?: ReactNode }) => <p className="px-take"><b>{b}</b>{children && <> {children}</>}</p>
 /** The chart as it will look, with nobody in it yet. need: how many fans are missing, if that is what it waits for. */
@@ -41,7 +37,7 @@ export const Empty = ({ need, says, children }: { need?: number; says?: string; 
 export const VotesLine = ({ m, room }: { m: Market; room?: Room }) => <p className="px-votes">{votesOf(m, useI18n(), room)}</p>
 type Room = { fans: number; sim: number }
 export function votesOf(m: Market, { t, lang, num }: I18n, room?: Room): string {
-  const n = room?.fans ?? m.pulse?.n ?? m.voted?.[0] ?? 0, sim = room?.sim ?? m.pulse?.sim ?? m.voted?.[1] ?? 0
+  const n = (room?.fans ?? m.pulse?.n ?? m.voted?.[0] ?? 0) || (room ? 0 : m.history.length), sim = room?.sim ?? m.pulse?.sim ?? m.voted?.[1] ?? 0
   const of = room && count(lang, n, num(n), t('d_fan1'), t('d_fans'))
   return of ? (sim ? t('d_room', { n: of, s: num(sim) }) : of) : t(!n ? 'd_lineNone' : n === 1 ? (sim ? 'd_line1s' : 'd_line1') : sim ? 'd_line' : 'd_line0', { n: num(n), s: num(sim), de: de(n) })
 }
@@ -70,10 +66,6 @@ export function Column({ value, l = null, n = 10, cell = 14, label, pace = 1 }: 
   const on = value > 0 ? Math.min(n, Math.max(1, Math.round(value * n))) : 0, ref = useIn<HTMLSpanElement>(pace ? 0 : null)
   return <span className="px-col" style={vars({ '--n': n, '--cell': `${cell}px` })} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}><i className="px-off" /><span ref={ref} className="m-cols"><i className="px-on" data-l={l ?? undefined} style={vars({ '--on': on, '--n': Math.max(1, on) })} /></span></span>
 }
-/** One number with four cells under it: for a table of many. lit: the strongest of its row or column. */
-export const Quad = ({ value, l = null, lit, label }: { value: number; l?: L; lit?: boolean; label?: string }) => (
-  <span className={`px-quad ${lit ? 'is-lit' : ''}`} aria-label={label} role={label ? 'img' : undefined}><b>{pct(value)}%</b><span className="px-four" data-l={l ?? undefined}>{[0, 1, 2, 3].map(i => <i key={i} className={i < Math.round(value * 4) || (!i && value > 0) ? 'on' : undefined} />)}</span></span>
-)
 /** Two against each other in one bar, and between them who wants neither. under: one line below each side. */
 export function Split({ m, n = 24, pace = 1, under }: { m: Market; n?: number; pace?: number; under?: [ReactNode, ReactNode] }) {
   const { lang, t } = useI18n(), p = shares(m), c = cut([p[0], p[2], p[1]], n), any = Math.max(...p) > 0, lead = any ? best(p) : -1, ref = useIn<HTMLSpanElement>(pace ? 0 : null)
@@ -140,7 +132,7 @@ export { misled }
  */
 export function Pic({ m, i, act, src, l = null, ratio = '16 / 9', live, letter, label }: { m?: Market; i?: number; act?: number; src?: string; l?: L; ratio?: string; live?: boolean; letter?: boolean; label?: string }) {
   const { lang } = useI18n(), ref = useRef<HTMLCanvasElement>(null), o = m && i !== undefined ? m.outcomes[i] : undefined, tone = o ? toneOf(m!, i!) : l
-  const id = o?.media?.src === 'code' ? o.media.id : '', poster = isPoster(id), word = m && act !== undefined ? wordOf(m, act, lang) : undefined
+  const id = o?.media?.src === 'code' ? o.media.id : '', poster = isPoster(id) && (ratio === '2 / 3' || !id.startsWith('real/')), word = m && act !== undefined ? wordOf(m, act, lang) : undefined
   const file = o?.media?.src === 'file' && o.media.id ? `/api/${location.pathname.split('/')[1]}/media/${o.media.id}` : ''
   const has = src || act !== undefined || o && (o.acts || id || pictureOf(o) || (m!.pic && !o.media))
   useLayoutEffect(() => {
@@ -159,8 +151,9 @@ export function Pic({ m, i, act, src, l = null, ratio = '16 / 9', live, letter, 
       else if (src) drawStill(g, src, null, w, h, ms, 1, color)
     }
     const fit = new ResizeObserver(() => {
-      const k = Math.min(3, devicePixelRatio || 1), cell = Math.max(1, Math.round((box.clientWidth > 260 ? 2 : 1.5) * k)) / k
-      w = poster ? 120 : Math.ceil(box.clientWidth / cell); h = poster ? 180 : Math.ceil(box.clientHeight / cell)
+      if (!box.clientWidth || !box.clientHeight) return      // hidden, for example while the dossier prints
+      const k = Math.min(3, devicePixelRatio || 1), cell = box.clientWidth > 260 ? Math.max(1, Math.round(2 * k)) / k : dot(box.clientWidth, box.clientHeight)
+      w = poster ? 120 : Math.ceil((box.clientWidth + 1) / cell); h = poster ? 180 : Math.ceil((box.clientHeight + 1) / cell)      // clientWidth is rounded: a cell too many is cut off, one too few leaves a dark line
       if (c.width !== w || c.height !== h) { c.width = w; c.height = h }
       c.style.width = poster ? '100%' : `${w * cell}px`; c.style.height = poster ? '100%' : `${h * cell}px`
       paint()

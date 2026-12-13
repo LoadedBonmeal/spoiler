@@ -1,0 +1,48 @@
+/* The moves of native.tsx, and what makes a page in a phone's browser behave like an app. Rules for the touch come with no weight (:where), so every component keeps its own sizes. */
+html { height: 100%; overscroll-behavior-y: none; }
+button, a, [role=button], summary { touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+:where(button, a, [role=button], summary):active:not(:disabled) { transform: scale(.97); transition: transform 100ms var(--e-out); }
+@media (pointer: coarse) {
+  :where(button, [role=button], summary) { min-width: 44px; min-height: 44px; }
+  input, select, textarea { font-size: max(16px, 1em); }      /* under 16 px an iPhone zooms the page in */
+}
+
+/* Push: the new page comes from the right, the old one gives way. Back: the reverse. On a large window the same move is short. data-stay: a bar that stays where it is. */
+:root { --far: 100%; --away: -24%; }
+@media (min-width: 900px) { :root { --far: 40px; --away: -16px; } }
+html:is([data-dir=push], [data-dir=back], [data-dir=tab]) :not([data-stay]) { view-transition-name: none !important; }
+html[data-dir]::view-transition-group(*) { animation-duration: 300ms; animation-timing-function: cubic-bezier(.32, .72, 0, 1); }
+html[data-dir]::view-transition-old(root), html[data-dir]::view-transition-new(root) { animation: 120ms linear both fade; mix-blend-mode: normal; z-index: auto; }
+html[data-dir]::view-transition-old(root) { animation-name: n-fade; }
+html:is([data-dir=push], [data-dir=back])::view-transition-old(root), html:is([data-dir=push], [data-dir=back])::view-transition-new(root) { clip-path: inset(0); }      /* what hangs out of a page would hide the other one */
+html[data-dir=push]::view-transition-new(root) { animation: n-in 320ms cubic-bezier(.32, .72, 0, 1) both; }
+html[data-dir=push]::view-transition-old(root) { animation: n-away 320ms cubic-bezier(.32, .72, 0, 1) both; }
+html[data-dir=back]::view-transition-new(root) { animation: n-away 280ms cubic-bezier(.32, .72, 0, 1) both reverse; }
+html[data-dir=back]::view-transition-old(root) { animation: n-in 280ms cubic-bezier(.32, .72, 0, 1) both reverse; z-index: 1; }
+/* Tabs, and a picture that travels (motion.ts): the old page is gone before the new one comes. What both share, the ground, stays still. */
+html:is([data-dir=tab], [data-dir=pic])::view-transition-old(root) { animation-duration: 70ms; z-index: 1; } html:is([data-dir=tab], [data-dir=pic])::view-transition-new(root) { animation: none; }
+html[data-dir=step]::view-transition-old(root), html[data-dir=step]::view-transition-new(root) { animation-duration: 160ms; }
+@keyframes n-in { from { transform: translateX(var(--far)); opacity: var(--from, 1); } }
+@keyframes n-away { to { transform: translateX(var(--away)); opacity: .6; } }
+@keyframes n-fade { to { opacity: 0; } }
+@media (min-width: 900px) { :root { --from: 0; } html:is([data-dir=push], [data-dir=back])::view-transition-old(root) { animation-name: n-fade; animation-duration: 120ms; animation-direction: normal; } }
+
+.n-sheet { position: fixed; inset: 0; width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; overflow: clip; color: var(--fg); background: none; }
+.n-sheet::backdrop { background: none; }
+html:has(.n-sheet[open]) { overflow: hidden; }
+.n-scrim { position: absolute; inset: 0; background: #000; opacity: 0; }
+.n-panel { position: absolute; inset: env(safe-area-inset-top) 0 0; display: flex; flex-direction: column; max-width: 720px; margin: 0 auto; background: var(--bg); outline: 0; will-change: transform; }
+.n-panel::after { content: ''; position: absolute; top: 100%; left: 0; right: 0; height: 50vh; background: inherit; }      /* pulled above its place it shows no gap */
+.n-grip { flex: none; display: grid; place-items: center; width: 100%; height: 48px; margin-bottom: -16px; z-index: 1; touch-action: none; cursor: grab; }
+.n-grip:active { transform: none; cursor: grabbing; }
+.n-grip > i { width: 48px; height: 4px; background: var(--dust); }
+.n-in { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y; padding-bottom: max(env(safe-area-inset-bottom), var(--under, 0px)); }
+
+.n-pager { display: flex; width: 100%; overflow: auto hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; outline: 0; }
+.n-pager::-webkit-scrollbar { display: none; }
+.n-page { flex: 0 0 100%; min-width: 0; scroll-snap-align: center; scroll-snap-stop: always; }
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-dir]::view-transition-group(*) { animation: none; }
+  html[data-dir]::view-transition-old(root) { animation: 160ms linear both n-fade !important; } html[data-dir]::view-transition-new(root) { animation: 160ms linear both fade !important; }
+}

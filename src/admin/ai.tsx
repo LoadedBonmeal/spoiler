@@ -1,16 +1,21 @@
 // The assistant of the panel: it prepares work and answers questions. One thing at a time: the list of tasks, one task, or the conversation.
+// It is one element over the window, cut down to the orb in the bar (<AiKey>). A tap lifts the cut: first to a box with three tasks and three questions,
+// with the first answer to a page beside the stage, and with the corners sign to the whole screen. On a phone that page is a sheet.
 // A task is a draft (shared/tasks.ts) that the admin reads, changes and confirms. Until then nothing in the room has changed.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as Key$, type TextareaHTMLAttributes } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as Key$, type RefObject, type TextareaHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import { count, type Letter, type Market, type Snapshot } from '../../shared/game.ts'
 import { pictureOf, type Media } from '../../shared/pulse.ts'
 import { callOf, copyOf, draftOf, tasksFor, type Call, type Doc, type Draft, type Field, type Task, type Values } from '../../shared/tasks.ts'
-import { MAX, Pixels, quick, SendKey, Talk, TOUCH, useChat, useOpener, type Acts, type Scene } from '../ask.tsx'
+import { MAX, Orb, Pixels, quick, SendKey, Talk, TOUCH, useChat, useOpener, type Acts, type Scene } from '../ask.tsx'
 import { say } from '../desk.tsx'
-import type { About } from '../figure.tsx'
+import { Mini, type About } from '../figure.tsx'
 import { useI18n, type Key } from '../i18n.ts'
+import { onSize } from '../kit.tsx'
+import { Sheet } from '../native.tsx'
 import { usePath } from '../nav.ts'
 import { store } from '../net.ts'
+import { setMood } from '../sky.tsx'
 import { Let, Pic, top } from './charts/pix.tsx'
 import type { Ctx, View } from './types.ts'
 import { themeOf, wishOf } from './wish.ts'
@@ -38,12 +43,26 @@ const ICONS: Record<string, string> = {
   film: '############/#.#.#..#.#.#/############/#..........#/#...##.....#/#...####...#/#...####...#/#...##.....#/#..........#/############/#.#.#..#.#.#/############', megaphone: '.........##./.......####./.....######./#########.##/#########.##/#########.##/#########.##/.##..######./.##....####./.###.....##./..##......../............',
   poster: '.##########./.#........#./.#.##.....#./.#.##..#..#./.#....###.#./.#...#####.#/.##########./.#........#./.#.######.#./.#........#./.##########./............', calendar: '..#......#../############/############/#..........#/#.##.##.##.#/#..........#/#.##.##.##.#/#..........#/#.##.##....#/#..........#/############/............',
   target: '...######.../..#......#../.#..####..#./#..#....#..#/#.#..##..#.#/#.#.####.#.#/#.#.####.#.#/#.#..##..#.#/#..#....#..#/.#..####..#./..#......#../...######...', check: '............/..........##/.........###/........###./.......###../##....###.../###..###..../.######...../..####....../...##......./............/............',
+  big: '####....####/####....####/##........##/##........##/............/............/............/............/##........##/##........##/####....####/####....####', small: '...##..##.../...##..##.../...##..##.../#####..#####/#####..#####/............/............/#####..#####/#####..#####/...##..##.../...##..##.../...##..##...',
   star: '.....##...../.....##...../....####..../....####..../..########../############/############/..########../....####..../....####..../.....##...../.....##.....',
   back: '....#......./...##......./..###......./.##########./###########./.##########./..###......./...##......./....#......./............/............/............', cross: '##........##/###......###/.###....###./..###..###../...######.../....####..../...######.../..###..###../.###....###./###......###/##........##/............',
 }
 const Icon = ({ of }: { of: string }) => <i className="ai-ico" aria-hidden="true"><Pixels rows={(ICONS[of] ?? ICONS.star).split('/')} /></i>
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec) % 60).padStart(2, '0')}`
-const over = () => matchMedia('(max-width: 1023px)').matches       // the assistant lies over the page
+/** Where its page stands: a column beside the stage, a column over it, or a sheet on a phone. */
+const stand = () => (innerWidth >= 1100 ? 'dock' : innerWidth >= 700 ? 'over' : 'sheet')
+const DARK = { line: 1.04, light: 0.45 }            // the light of the room sinks to the lower edge, so a full page of text never stands on bright cells
+
+// What the orb says while the assistant is closed: there is news, or an answer is being written.
+let orb = { news: false, busy: false }
+const hear = new Set<() => void>()
+const sign = (p: Partial<typeof orb>) => { if (Object.entries(p).some(([k, v]) => orb[k as 'news'] !== v)) { orb = { ...orb, ...p }; hear.forEach(f => f()) } }
+/** The orb in the bar of the stage. */
+export function AiKey({ open, onClick }: { open: boolean; onClick: () => void }) {
+  const { t } = useI18n(), { news, busy } = useSyncExternalStore(f => { hear.add(f); return () => { hear.delete(f) } }, () => orb)
+  return <button type="button" className="ai-orb" aria-label={t('nav_ai')} aria-expanded={open} onClick={onClick}><Orb busy={busy} />{news && <i><span className="sr">{t('ai_news')}</span></i>}</button>
+}
+
 const SCENE: Record<View, Scene> = { result: 'result', why: 'why', who: 'who', own: 'why', next: 'next' }, VIEW: Partial<Record<Scene, View>> = { why: 'why', who: 'who', trust: 'who', next: 'next' }
 
 /** The task that helps most right now: announce what is settled, or ask again where it is close. */
@@ -55,14 +74,17 @@ function first(tasks: Task[], s: Snapshot): { card: Task; market: string | null 
 export default function Ai({ ctx, task, open, onClose }: { ctx: Ctx; task: { id?: string; market?: string; n: number } | null; open: boolean; onClose: () => void }) {
   const { t, lang } = useI18n(), { snap, arena, admin, online } = ctx
   const path = usePath().split('/').filter(Boolean), at = path.indexOf('t'), here = at > 0 ? path[at + 1] ?? null : null, page = snap.markets.find(m => m.id === here) ?? null, view = (at > 0 && path[at + 2] as View) || 'result'
-  const [shown, show] = useState<Shown>('home'), [work, setWork] = useState<Work | null>(null), [all, setAll] = useState(false)
+  const [shown, show] = useState<Shown>('home'), [work, setWork] = useState<Work | null>(null), [all, setAll] = useState(false), [big, setBig] = useState(false)
   const [text, setText] = useState(''), [forced, force] = useState<'ask' | 'do' | null>(null)
-  const [note, setNote] = useState<Note | null>(null)
+  const [note, setNote] = useState<Note | null>(null), [led, setLed] = useState<{ m: string; o: number } | null>(null)      // led: the last option that took the lead
+  const place = useSyncExternalStore(onSize, stand), page$ = shown !== 'home' || all, full = open && big && shown === 'chat' && place !== 'sheet'
+  const [up, setUp] = useState(false), [risen, rise] = useState(false), sheet = place === 'sheet' && (page$ || risen)      // up: the cut is lifted. risen: on a phone the sheet stays until it is closed
+  const side = useRef<HTMLDivElement>(null)
   const root = useRef<HTMLDivElement>(null), body = useRef<HTMLDivElement>(null), field = useRef<HTMLTextAreaElement>(null), live = useRef<Work | null>(null)
   live.current = work
   const tasks = useMemo(() => tasksFor(snap), [snap])
   const opened = useRef(open); opened.current = open
-  const tell = (x: Omit<Note, 'n'>) => { setNote({ ...x, n: ++ids }); if (!opened.current) document.documentElement.dataset.aiNews = '' }
+  const tell = (x: Omit<Note, 'n'>) => { setNote({ ...x, n: ++ids }); if (!opened.current) sign({ news: true }) }
 
   // ------------------------------------------------------------- tasks
 
@@ -125,7 +147,7 @@ export default function Ai({ ctx, task, open, onClose }: { ctx: Ctx; task: { id?
   const acts = useRef<Acts>(null!)
   acts.current = {
     ask: (q, _, about) => ask(q, about), retry: x => chat.send(x.q, x),
-    wall: (s, m) => { leave(); ctx.go(s === 'spread' || s === 'ears' ? { place: 'fans' } : m ? { market: m, view: VIEW[s] ?? 'result' } : { place: 'today' }) },
+    wall: (s, m) => { setBig(false); leave(); ctx.go(s === 'spread' || s === 'ears' ? { place: 'fans' } : m ? { market: m, view: VIEW[s] ?? 'result' } : { place: 'today' }) },
   }
   useOpener(about => { ctx.ai(); ask(t('l_explain'), about) })
   useLayoutEffect(() => { if (shown === 'chat') chat.jump() }, [shown])   // eslint-disable-line
@@ -138,9 +160,9 @@ export default function Ai({ ctx, task, open, onClose }: { ctx: Ctx; task: { id?
     if (target) void start(target, target.market, target.needs ? themeOf(q) : '', q); else ask(q)
     setText(''); force(null)
   }
-  const home = () => { chat.halt(); show('home'); requestAnimationFrame(() => body.current?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true })) }
+  const home = () => { chat.halt(); show('home'); setAll(false); setBig(false); requestAnimationFrame(() => body.current?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true })) }
   /** Going to a page: on a small screen the assistant would cover it. */
-  const leave = () => { if (over()) onClose() }
+  const leave = () => { if (place !== 'dock') onClose() }
 
   // ------------------------------------------------------------- opening, keys
 
@@ -151,11 +173,65 @@ export default function Ai({ ctx, task, open, onClose }: { ctx: Ctx; task: { id?
     const card = task.id && tasks.find(x => x.id === task.id)
     if (card) void start(card, task.market && card.markets.includes(task.market) ? task.market : card.market)
   }, [task])   // eslint-disable-line
-  const was = useRef(open)
+  // ---- the cut
+  useLayoutEffect(() => { if (open && sheet) { rise(true); requestAnimationFrame(() => root.current?.focus({ preventScroll: true })) } }, [open, sheet])
+  // It opens out of the orb and goes back into it, wherever the bar has it now: measured first (before the stage gives way to it), then the cut moves.
+  const dot = useRef<DOMRect>(undefined)
+  useLayoutEffect(() => {
+    const el = side.current
+    if (!el) return
+    // Closing, the stage is still narrow: the orb comes back to the place it had.
+    if (open || !dot.current || dot.current.right > innerWidth || dot.current.bottom > innerHeight) { const k = document.querySelector('.ai-orb')?.getBoundingClientRect(); dot.current = k?.width ? k : new DOMRect(innerWidth - 76, innerHeight - 76, 60, 60) }
+    const o = dot.current, m = el.querySelector<HTMLElement>('.ai-line')?.getBoundingClientRect()
+    el.style.setProperty('--dot', `inset(${o.top}px ${innerWidth - o.right}px ${innerHeight - o.bottom}px ${o.left}px round ${o.width / 2}px)`)
+    if (m) { el.style.setProperty('--go-x', `${o.left + o.width / 2 - m.left - 30}px`); el.style.setProperty('--go-y', `${o.top + o.height / 2 - m.bottom + 30}px`); el.style.setProperty('--go-s', String(o.width / 40)) }
+    void el.offsetHeight
+    setUp(open)
+  }, [open, sheet])
+  const mode = !open ? '' : sheet ? 'sheet' : page$ ? place : 'box'
+  useLayoutEffect(() => {
+    const html = document.documentElement, room = document.getElementById('root')!
+    if (mode) html.dataset.ai = mode; else delete html.dataset.ai
+    html.toggleAttribute('data-ai-full', full)
+    room.inert = full || !!mode && mode !== 'sheet' && place !== 'dock'      // the sheet lives in there
+    return () => { room.inert = false }
+  }, [mode, place, full])
+  useEffect(() => () => { delete document.documentElement.dataset.ai; document.documentElement.removeAttribute('data-ai-full') }, [])
+  // The box is as high as what stands in it.
+  useLayoutEffect(() => {
+    const el = root.current
+    if (!el || sheet) return
+    const fit = () => side.current?.style.setProperty('--open', `${el.offsetHeight}px`), see = new ResizeObserver(fit)
+    fit(); see.observe(el)
+    return () => see.disconnect()
+  }, [sheet])
+  // Once it has closed it is the box again; what was begun waits there in one line. The focus comes along, and goes back.
+  const was = useRef(open), from = useRef<Element | null>(null)
   useEffect(() => {
-    if (open && !was.current) requestAnimationFrame(() => (TOUCH[1]() ? root.current : field.current ?? root.current)?.focus({ preventScroll: true }))
+    if (open === was.current) return
     was.current = open
-  }, [open, task?.n])
+    if (open) { sign({ news: false }); setNote(null); from.current = document.activeElement; requestAnimationFrame(() => (TOUCH[1]() ? root.current : field.current ?? root.current)?.focus({ preventScroll: true })); return }
+    const at = document.activeElement
+    if (at === document.body || root.current?.contains(at)) (from.current as HTMLElement | null)?.focus?.({ preventScroll: true })
+    const id = setTimeout(() => { show('home'); setAll(false); setBig(false); rise(false) }, 320)
+    return () => clearTimeout(id)
+  }, [open])
+  useEffect(() => { sign({ busy: chat.busy || work?.phase === 'think' }) }, [chat.busy, work?.phase])
+  // The room sets its light again with every vote; a full page has the last word while it is open.
+  const day = useRef<ReturnType<typeof setMood> | null>(null)
+  useEffect(() => {
+    if (!full) { if (day.current) setMood(day.current); day.current = null; return }
+    const id = setTimeout(() => { const before = setMood(DARK); if (before.light !== DARK.light) day.current = before })
+    return () => clearTimeout(id)
+  }, [full, snap])
+  // A phone's keyboard covers the page instead of shrinking it.
+  useEffect(() => {
+    const v = visualViewport
+    if (!v) return
+    const fit = () => { const kb = innerHeight - v.height - v.offsetTop; const on = v.scale === 1 && kb > 100, html = document.documentElement; html.style.setProperty('--kb', `${on ? Math.round(kb) : 0}px`); html.toggleAttribute('data-kb', on) }      // less than that is no keyboard
+    fit(); v.addEventListener('resize', fit); v.addEventListener('scroll', fit)
+    return () => { v.removeEventListener('resize', fit); v.removeEventListener('scroll', fit) }
+  }, [])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || document.querySelector('dialog[open]') || (e.target as Element).matches?.('input, textarea, select, [contenteditable]')) return
@@ -165,44 +241,55 @@ export default function Ai({ ctx, task, open, onClose }: { ctx: Ctx; task: { id?
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
   }, [ctx.ai])
-  /** Escape first ends what is running; then the panel closes the assistant. */
-  const keys = (e: Key$) => {
-    if (e.key !== 'Escape' || e.defaultPrevented) return
-    if (shown === 'chat' && chat.halt()) e.preventDefault()
-    else if (shown === 'task' && work?.phase === 'think') { setWork(null); show('home'); e.preventDefault() }
-  }
+  /** Escape first ends what is running, then makes the page small, then closes the assistant. Beside the stage it is only heard in here. */
+  useEffect(() => {
+    if (!open) return
+    const key = (e: KeyboardEvent) => {
+      const el = e.target as Element, mine = !!root.current?.contains(el)
+      if (e.key !== 'Escape' || document.querySelector('dialog[open]:not(:has(.ai-dock))') || (mode === 'dock' && !mine && !full) || (mine && document.querySelector('.ai-dock .fig-tip') && el.closest?.('.fig'))) return
+      e.preventDefault(); e.stopPropagation()
+      if (shown === 'chat' && chat.halt()) return
+      if (shown === 'task' && work?.phase === 'think') { setWork(null); show('home') } else if (full) setBig(false); else onClose()
+    }
+    addEventListener('keydown', key, true)
+    return () => removeEventListener('keydown', key, true)
+  })   // every render: cheaper than naming what it reads
 
-  useWatch(ctx, (m, o) => tell({ title: t('ai_turned', { x: m.outcomes[o].name[lang] }), text: m.question[lang], label: t('ai_look'), act: () => { leave(); ctx.go({ market: m.id }) } }))
+  const turned = useRef<(m: Market, o: number) => void>(null!)
+  turned.current = (m, o) => { setLed({ m: m.id, o }); if (!opened.current) sign({ news: true }); if (store.get(key(arena)) === '1') tell({ title: t('ai_turned', { x: m.outcomes[o].name[lang] }), text: m.question[lang], label: t('ai_look'), act: () => { setLed(null); leave(); ctx.go({ market: m.id }) } }) }
+  useWatch(ctx, turned)
+  const ahead = led && snap.markets.find(m => m.id === led.m && m.status === 'open')
 
-  const busy = work?.phase === 'send'
-  return (
-    <div ref={root} className={`ai-dock ask is-${shown}`} tabIndex={-1} onKeyDown={keys}>
+  const begun = work && (work.phase === 'done' ? !!work.doc : work.phase !== 'ask' && work.phase !== 'undone')      // a draft waits for its admin, and so does a text for the fans
+  const busy = work?.phase === 'send', cards = shown === 'home' && !all ? quick(snap, page?.id ?? first(tasks, snap)?.market ?? snap.markets[0]?.id ?? null, SCENE[view] ?? 'result', t) : []
+  const panel = (
+    <div ref={root} className={`ai-dock ask is-${shown} ${page$ || sheet ? 'is-page' : 'is-box'} ${full ? 'is-big' : ''} ${full || sheet ? '' : 'is-ink'}`} tabIndex={-1}>
       <header className="ai-top">
-        {shown === 'home' ? <span className="ai-name"><Icon of="star" /><b className="display">{t('nav_ai')}</b></span>
-          : <button type="button" className="ai-key" disabled={busy} onClick={home}><Icon of="back" /><span>{t('ai_back')}</span></button>}
-        {shown === 'chat' && <button type="button" className="ai-key" onClick={() => { chat.clear(); home() }}><span>{t('ai_new')}</span></button>}
-        <button type="button" className="ai-key is-x" aria-label={t('ai_close')} onClick={onClose}><Icon of="cross" /></button>
+        {shown === 'chat' ? <button type="button" className="ai-key" onClick={() => { chat.clear(); home() }}>{t('ai_new')}</button> : page$ && <button type="button" className="ai-key" disabled={busy} onClick={home}><Icon of="back" /><span>{t('ai_back')}</span></button>}
+        {!page$ && <h2 tabIndex={-1}>{t('ai_h')}</h2>}
+        {shown === 'chat' && !sheet && <button type="button" className="ai-key" aria-label={t(full ? 'askSmall' : 'askBig')} onClick={() => setBig(!full)}><Icon of={full ? 'small' : 'big'} /></button>}
+        <button type="button" className="ai-key" aria-label={t('ai_close')} onClick={onClose}><Icon of="cross" /></button>
       </header>
 
       {shown === 'home' && (
         <div ref={body} className="ai-body">
-          <h2 tabIndex={-1}>{t('ai_h')}</h2>
-          {(work && work.phase !== 'ask' || chat.turns.length > 0) && (
-            <div className="ai-left">
-              {work && work.phase !== 'ask' && <button type="button" onClick={() => show('task')}><Icon of={work.phase === 'done' ? 'check' : work.card.icon} /><span>{work.phase === 'done' ? work.card.title[lang] : t('ai_resumeTask')}</span></button>}
-              {chat.turns.length > 0 && <button type="button" onClick={() => show('chat')}><Icon of="chat" /><span>{t('ai_resume', { n: chat.turns.length })}</span></button>}
+          {all && <h2 tabIndex={-1}>{t('ai_h')}</h2>}
+          {!all && (ahead || begun || chat.turns.length > 0) && (
+            <div className="ai-lines">
+              {ahead && <Line icon="flag" title={t('ai_turned', { x: ahead.outcomes[led.o].name[lang] })} says={ahead.question[lang]} look="is-back" onClick={() => { setLed(null); leave(); ctx.go({ market: ahead.id }) }} />}
+              {begun && <Line icon={work.card.icon} title={t(work.phase === 'done' ? 'ai_tell' : 'ai_resumeTask')} look="is-back" onClick={() => show('task')} />}
+              {chat.turns.length > 0 && <Line icon="chat" title={t('ai_resume', { n: chat.turns.length })} look="is-back" onClick={() => show('chat')} />}
             </div>
           )}
-          <Cards tasks={tasks} snap={snap} all={all} onAll={() => setAll(!all)} onPick={(c, m) => void start(c, m)} />
-          <Watch arena={arena} />
-          <section className="ai-ask"><h3>{t('ai_or')}</h3>{quick(snap, page?.id ?? first(tasks, snap)?.market ?? snap.markets[0]?.id ?? null, SCENE[view] ?? 'result', t).map(c => <button key={c.q} type="button" onClick={() => ask(c.q)}><span>{c.q}</span><i aria-hidden="true">→</i></button>)}</section>
+          <Lines tasks={tasks} snap={snap} all={all} onAll={() => { setAll(true); body.current?.scrollTo(0, 0) }} onPick={(c, m) => void start(c, m)} />
+          {all ? <Watch arena={arena} /> : <div className="ai-ask" role="group" aria-label={t('askMore')}>{cards.map(c => <button key={c.q} type="button" onClick={() => ask(c.q)}><span>{c.q}</span>{c.f && <Mini f={c.f} snap={snap} />}</button>)}</div>}
         </div>
       )}
       {shown === 'task' && work && (
         <Desk key={work.n} w={work} ctx={ctx} box={body} edit={edit} onAgain={again} onStart={start} onConfirm={confirm} onUndo={undo} leave={leave}
           onAsk={q => { setWork(null); ask(q) }} onNow={() => { const d = own(work); if (d) take(work, d) }} onStop={() => { setWork(null); home() }} onHome={() => { setWork(null); home() }} />
       )}
-      {shown === 'chat' && <Talk chat={chat} snap={snap} here={here} acts={acts} inside />}
+      {shown === 'chat' && <Talk chat={chat} snap={snap} here={here} acts={acts} />}
 
       {(shown !== 'task' || work?.phase === 'done' || work?.phase === 'undone') && (
         <form className="ai-bar" onSubmit={e => { e.preventDefault(); submit() }}>
@@ -213,34 +300,43 @@ export default function Ai({ ctx, task, open, onClose }: { ctx: Ctx; task: { id?
             </div>
           )}
           <div className="ai-line">
+            <i className="ai-mark"><Orb busy={chat.busy} /></i>
             <Area ref={field} rows={1} maxLength={MAX} value={text} disabled={!online} placeholder={t(online ? 'ai_ph' : 'ai_phOff')} aria-label={t('ai_ph')} enterKeyHint="send" autoComplete="off" onChange={e => setText(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit() } }} />
             <SendKey busy={chat.busy && shown === 'chat'} text={text} onStop={() => { chat.halt(); if (!TOUCH[1]()) field.current?.focus() }} />
           </div>
         </form>
       )}
-      <Toast note={note} onEnd={() => setNote(null)} />
     </div>
+  )
+  return (
+    <>
+      {createPortal(
+        <>
+          {mode && mode !== 'sheet' && place !== 'dock' && !full && <button type="button" className="ai-scrim" tabIndex={-1} aria-hidden="true" onClick={onClose} />}
+          <aside ref={side} className={`ai-side ${!up || sheet ? 'is-dot' : page$ ? 'is-page' : 'is-box'} ${full ? 'is-big' : ''}`} aria-label={t('nav_ai')} inert={!open || sheet}>{!sheet && panel}</aside>
+        </>, document.body)}
+      {place === 'sheet' && <Sheet open={open && sheet} onClose={onClose} label={t('nav_ai')}>{sheet && panel}</Sheet>}
+      <Toast note={note} at={open && root.current?.closest('dialog') || document.body} onEnd={() => setNote(null)} />
+    </>
   )
 }
 
 // ------------------------------------------------------------- the list
 
-function Cards({ tasks, snap, all, onAll, onPick }: { tasks: Task[]; snap: Snapshot; all: boolean; onAll: () => void; onPick: (c: Task, market: string | null) => void }) {
-  const { t, lang } = useI18n(), now = first(tasks, snap), rest = tasks.filter(x => x.id !== now?.card.id), own = rest.filter(x => x.own), few = own.length ? own.slice(0, 4) : rest.slice(0, 4)
+const Line = ({ icon, title, says, look, onClick }: { icon: string; title: string; says?: string; look?: string; onClick: () => void }) =>
+  <button type="button" className={`ai-row ${look ?? ''}`} onClick={onClick}><Icon of={icon} /><b className="display">{title}</b>{says && <small>{says}</small>}<i aria-hidden="true">→</i></button>
+
+/** What helps most now and two tasks of the company's own trade; the rest is one tap away. */
+function Lines({ tasks, snap, all, onAll, onPick }: { tasks: Task[]; snap: Snapshot; all: boolean; onAll: () => void; onPick: (c: Task, market: string | null) => void }) {
+  const { t, lang } = useI18n(), now = first(tasks, snap), rest = tasks.filter(x => x.id !== now?.card.id), own = rest.filter(x => x.own), few = (own.length ? own : rest).slice(0, now ? 2 : 3)
   const m = now && snap.markets.find(x => x.id === now.market), n = m?.pulse?.n ?? 0
   return (
-    <section className="ai-cards" aria-label={t('ai_tasks')}>
-      {now && (
-        <button type="button" className="is-now" onClick={() => onPick(now.card, now.market)}>
-          <Icon of={now.card.icon} /><b>{now.card.title[lang]}</b>
-          <small>{m && now.card.id === 'close' ? t('ai_lead', { x: m.outcomes[top(m)].name[lang], n: count(lang, n, String(n), t('ai_vote1'), t('ai_votes')) }) : now.card.about[lang]}</small>
-        </button>
-      )}
-      <div className="ai-grid">
-        {(all ? rest : few).map(x => <button key={x.id} type="button" onClick={() => onPick(x, x.market)}><Icon of={x.icon} /><b>{x.title[lang]}</b><small>{x.about[lang]}</small></button>)}
-      </div>
-      {rest.length > few.length && <button type="button" className="ai-more" aria-expanded={all} onClick={onAll}>{t(all ? 'ai_less' : 'ai_all')}</button>}
+    <section className="ai-lines" aria-label={t('ai_tasks')}>
+      {now && <Line icon={now.card.icon} title={now.card.title[lang]} look="is-now" onClick={() => onPick(now.card, now.market)}
+        says={m && now.card.id === 'close' ? t('ai_lead', { x: m.outcomes[top(m)].name[lang], n: count(lang, n, String(n), t('ai_vote1'), t('ai_votes')) }) : now.card.about[lang]} />}
+      {(all ? rest : few).map(x => <Line key={x.id} icon={x.icon} title={x.title[lang]} says={x.about[lang]} onClick={() => onPick(x, x.market)} />)}
+      {!all && rest.length > few.length && <button type="button" className="ai-row ai-more" onClick={onAll}><span /><b>{t('ai_all')}</b><i aria-hidden="true">+</i></button>}
     </section>
   )
 }
@@ -259,7 +355,7 @@ function wrong(f: Field, values: Values, d: Draft): [Key, Record<string, string 
 }
 
 interface DeskProps {
-  w: Work; ctx: Ctx; box: React.RefObject<HTMLDivElement | null>; edit: (p: Partial<Work>) => void; onAgain: (w: Work) => void; onStart: (c: Task, market: string | null, words: string, typed: string | null) => void
+  w: Work; ctx: Ctx; box: RefObject<HTMLDivElement | null>; edit: (p: Partial<Work>) => void; onAgain: (w: Work) => void; onStart: (c: Task, market: string | null, words: string, typed: string | null) => void
   onConfirm: (w: Work) => void; onUndo: (w: Work) => void; onAsk: (q: string) => void; onNow: () => void; onStop: () => void; onHome: () => void; leave: () => void
 }
 function Desk({ w, ctx, box, edit, onAgain, onStart, onConfirm, onUndo, onAsk, onNow, onStop, onHome, leave }: DeskProps) {
@@ -418,7 +514,7 @@ function Input({ f, value, bad, mark, onSet }: { f: Field; value: string | numbe
   const { t } = useI18n(), id = `ai-${f.key}`, s = String(value), near = f.type === 'line' && f.max && s.length > f.max - 12
   const all = { id, 'aria-invalid': !!bad || undefined, 'aria-describedby': bad ? `${id}-no` : undefined, lang: f.lang }
   return (
-    <div className={`ai-field ${bad ? 'is-bad' : ''} is-${f.type}`}>
+    <div className={`ai-field ${bad ? 'is-bad' : ''} of-${f.type}`}>
       <label htmlFor={id} className={f.group && !mark && f.type === 'line' ? 'sr' : undefined}>{mark && <Let l={mark} size={16} />}<span>{f.label}</span>{near && <small>{s.length}/{f.max}</small>}</label>
       {f.type === 'choice' ? <select {...all} value={s} onChange={e => onSet(e.target.value)}>{f.options!.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
         : f.type === 'number' ? <input {...all} inputMode="decimal" autoComplete="off" value={s} onChange={e => onSet(e.target.value)} />
@@ -457,36 +553,34 @@ function Page({ doc, votes, onEdit }: { doc: Doc; votes: string | null; onEdit: 
 // ------------------------------------------------------------- the leader
 
 const key = (arena: string) => `ai:watch:${arena}`
-const watchers = new Set<() => void>()
 function Watch({ arena }: { arena: string }) {
   const { t } = useI18n(), [on, set] = useState(() => store.get(key(arena)) === '1')
   return (
-    <button type="button" className="ai-watch" role="switch" aria-checked={on} onClick={() => { store.set(key(arena), on ? '' : '1'); set(!on); watchers.forEach(f => f()) }}>
+    <button type="button" className="ai-watch" role="switch" aria-checked={on} onClick={() => { store.set(key(arena), on ? '' : '1'); set(!on) }}>
       <span><b>{t('ai_watch')}</b><small>{t('ai_watchNote')}</small></span><i aria-hidden="true" />
     </button>
   )
 }
 /** Says when another option takes the lead among the fans who count. Level is no change; the same question speaks at most every twenty seconds. */
-function useWatch({ arena, snap }: Ctx, say: (m: Market, o: number) => void) {
+function useWatch({ snap }: Ctx, say: RefObject<(m: Market, o: number) => void>) {
   const led = useRef<Map<string, { o: number; at: number }> | null>(null), round = useRef(snap.round)
-  useEffect(() => { const again = () => { led.current = null }; watchers.add(again); return () => { watchers.delete(again) } }, [])
   useEffect(() => {
     if (round.current !== snap.round) { round.current = snap.round; led.current = null }
-    const was = led.current, on = store.get(key(arena)) === '1', now = new Map<string, { o: number; at: number }>()
+    const was = led.current, now = new Map<string, { o: number; at: number }>()
     for (const m of snap.markets) {
       if (m.status !== 'open' || !m.pulse?.trusted) continue
       const o = top(m), p = m.pulse.headsT, old = was?.get(m.id)
       if (!old || old.o === o || p[o] <= p[old.o]) { now.set(m.id, old ?? { o, at: 0 }); continue }
-      const due = on && Date.now() - old.at > 20_000
+      const due = Date.now() - old.at > 20_000
       now.set(m.id, { o, at: due ? Date.now() : old.at })
-      if (due) say(m, o)
+      if (due) say.current(m, o)
     }
     led.current = now
   }, [snap])   // eslint-disable-line
 }
 
-/** One note at a time, over the page. It waits while a hand is on it. */
-function Toast({ note, onEnd }: { note: Note | null; onEnd: () => void }) {
+/** One note at a time, over the page (at: an open sheet is above everything else). It waits while a hand is on it. */
+function Toast({ note, at, onEnd }: { note: Note | null; at: Element; onEnd: () => void }) {
   const { t } = useI18n(), [held, hold] = useState(false), end = useRef(onEnd); end.current = onEnd
   useEffect(() => { if (!note || held) return; const id = setTimeout(() => end.current(), 9000); return () => clearTimeout(id) }, [note, held])
   return createPortal(
@@ -498,5 +592,5 @@ function Toast({ note, onEnd }: { note: Note | null; onEnd: () => void }) {
           <button type="button" className="ai-key is-x" aria-label={t('ai_hide')} onClick={onEnd}><Icon of="cross" /></button>
         </div>
       )}
-    </div>, document.body)
+    </div>, at)
 }

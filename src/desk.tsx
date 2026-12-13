@@ -215,14 +215,14 @@ const none = [null, null, null]
 export function AddTest({ arena, pin, admin, own, usual = 'music', onLive }: { arena: string; pin: string; admin: Admin; own?: Vertical; usual?: Vertical; onLive: () => void }) {
   const { t } = useI18n(), form = useRef<HTMLFormElement>(null)
   const [kind, setKind] = useState<Kind>(own ? 'duel' : KINDS.find(k => k !== 'plain' && USUAL[k] === usual) ?? 'hook'), [on, setOn] = useState<Letter>('A'), [media, setMedia] = useState<(Media | null)[]>(none)
-  const [busy, setBusy] = useState(0), [note, setNote] = useState('')
+  const [busy, setBusy] = useState(0), [note, setNote] = useState(''), [ro, setRo] = useState(!!own)      // words that are written already must be seen in both languages
   const [acts, setActs] = useState(5), [sets, setSets] = useState<number[][]>([[], [], []]), [, typed] = useState(0)
   const options = (kind === 'duel' ? ['A', 'B'] : ['A', 'B', 'C']) as Letter[], plays = kind !== 'plain' && kind !== 'lineup'
 
   const field = (name: string, label: string, max: number, fill?: Key) => (
     <div className="pair" key={name}>
       <label>{label}<input name={name} required maxLength={max} autoComplete="off" defaultValue={own && fill && dict.en[fill]} /></label>
-      <label>{t('f_ro')}<input name={`${name}_ro`} maxLength={max} lang="ro" autoComplete="off" defaultValue={own && fill && dict.ro[fill]} /></label>
+      <label className="is-ro">{t('f_ro')}<input name={`${name}_ro`} maxLength={max} lang="ro" autoComplete="off" defaultValue={own && fill && dict.ro[fill]} /></label>
     </div>
   )
   /** A piece brings its name along, as long as the host has not written another one. */
@@ -263,8 +263,9 @@ export function AddTest({ arena, pin, admin, own, usual = 'music', onLive }: { a
   }
 
   return (
-    <form ref={form} onSubmit={live} onInput={() => { if (kind === 'lineup') typed(n => n + 1) }}>
+    <form ref={form} className={ro ? 'has-ro' : ''} onSubmit={live} onInput={() => { if (kind === 'lineup') typed(n => n + 1) }}>
       <p className="dust">{t('addNote')}</p>
+      <label className="check"><input type="checkbox" checked={ro} onChange={e => setRo(e.target.checked)} />{t('f_both')}</label>
       {!own && words}
       {kind === 'lineup' && (
         <>

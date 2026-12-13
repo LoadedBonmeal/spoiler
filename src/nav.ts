@@ -9,7 +9,9 @@ addEventListener('popstate', moved)
 
 /** Moves to another address without a reload, so transitions can carry over. */
 export function go(path: string, replace = false) {
-  history[replace ? 'replaceState' : 'pushState'](null, '', path)
+  // An open sheet has a step of its own in the history: the next page takes its place, so "back" never stops at a closed sheet.
+  const sheet = !!history.state?.sheet
+  history[replace || sheet ? 'replaceState' : 'pushState']({ from: replace ? history.state?.from : sheet ? history.state.from : location.pathname }, '', path)
   moved()
   scrollTo(0, 0)
 }

@@ -6,7 +6,10 @@ import { spinFrame } from './spin.ts'
 export const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /** Black while answers are sealed, paper once the truth is out. The background grid follows. */
-export const setScene = (s: 'sealed' | 'spoiled') => { document.documentElement.dataset.scene = s }
+export const setScene = (s: 'sealed' | 'spoiled') => {
+  document.documentElement.dataset.scene = s
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', s === 'sealed' ? '#0a0a0b' : '#efede6')      // the bar above an installed app
+}
 
 /** Runs f about `fps` times a second while the page is visible. Returns the stop function. */
 export function beat(fps: number, f: (now: number) => void | boolean): () => void {
@@ -38,7 +41,7 @@ const clear = (w: HTMLElement) => w.classList.remove('run', 'bug')
 function reveal(el: HTMLElement, delay: number, ms = 0, then?: () => void): () => void {
   const ws = words(el)
   const all = ws.reduce((a, w) => a + w.dataset.w!.length, 0)
-  const each = (ms || Math.min(900, Math.max(320, all * 18))) / all
+  const each = (ms || Math.min(480, Math.max(240, all * 10))) / all
   ws.forEach(w => put(w, '', 0, 'left'))
   const t0 = performance.now() + delay
   const end = () => { stop(); clearTimeout(late); ws.forEach(clear); then?.() }

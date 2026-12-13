@@ -1,12 +1,12 @@
 // The live windows: the projector, the admin page on a phone, the fan's page and the printed dossier share them.
-import { useContext, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { backing, kFactor, leader, pct, sleeper, topSleeper, type Market, type Snapshot, type TreeFan } from '../shared/game.ts'
 import { LEVELS } from '../shared/pulse.ts'
-import { Lean } from './admin/charts/lean.tsx'
-import { Let, toneOf } from './admin/charts/pix.tsx'
+import { best, Let, toneOf } from './admin/charts/pix.tsx'
+import { turn } from './admin/charts/sums.ts'
 import { useI18n } from './i18n.ts'
 import { Decrypt, still, Win } from './kit.tsx'
-import { Block, Calm, Num, Pct, signed, useShown } from './parts.tsx'
+import { Block, Calm, Num, Pct, signed, useRoll, useShown } from './parts.tsx'
 import { layout, rowsOf } from './tree.ts'
 import { Cells } from './views.tsx'
 
@@ -18,8 +18,51 @@ const Covered = () => <div className="covered"><i /><i /><i /><p>{useI18n().t('s
 
 // ------------------------------------------------------------- forecast
 
-/** How the room leaned, answer by answer, with the names written out. `pace`: 1 on arrival, 0.5 for a later look, 0 for none. */
-export const Chart = ({ m, size, pace = 1 }: { m: Market; size: Size; pace?: number }) => <Lean m={m} pace={pace} cell={size === 'wall' ? 40 : 14} least={1} names />
+const PLOT = 600, PAD = 8
+/** A number that counts up once, when its scene opens, and after that only runs to what it has become. */
+export function Roll({ p, f = p => `${pct(p)}%` }: { p: number; f?: (p: number) => string }) {
+  const calm = useContext(Calm), [to, set] = useState(() => (calm || still() ? p : 0)), now = useRoll(to)
+  useEffect(() => set(p), [p])
+  return <>{f(now)}</>
+}
+/**
+ * The fans' guess, one step per answer: three lines as high as the box, each with a stroke of its own, the one in front drawn last and in full colour, and at its end its letter, share and name.
+ * size: page shows every second answer from 50 on, wall from 100 on. pace: 1 on arrival, 0.5 for a later look, 0 for none.
+ */
+export function Chart({ m, size, pace = 1 }: { m: Market; size: Size; pace?: number }) {
+  const { t, lang } = useI18n(), calm = useContext(Calm), plot = useRef<HTMLDivElement>(null), [h, setH] = useState(220)
+  useLayoutEffect(() => { const el = plot.current!, fit = new ResizeObserver(() => setH(el.clientHeight || 220)); fit.observe(el); return () => fit.disconnect() }, [])
+  const yOf = (p: number) => h - PAD - p * (h - 2 * PAD), gap = Math.min(h * 0.3, 184)
+  const calls = [m.outcomes.map(() => 1 / 3), ...m.history.map(r => r.slice(1))], count = calls.length - 1
+  const every = Math.ceil(count / (size === 'wall' ? 100 : 50)) || 1, rows = calls.filter((_, i) => i % every === 0 || i === count), last = rows.length - 1, step = PLOT / Math.max(8, rows.length)
+  // Line ends follow the animated value; labels are pushed apart to stay readable.
+  const ends = [useRoll(m.outcomes[0].p), useRoll(m.outcomes[1].p), useRoll(m.outcomes[2].p)], front = best(m.outcomes.map(o => o.p)), won = m.outcomes.findIndex(o => o.id === m.winner), lead = won < 0 ? front : won
+  const before = useRef(count), rose = count > before.current ? calls[count].findIndex((p, i) => p > calls[count - 1][i]) : -1      // answers that were there when the chart appeared are not news
+  const ys = ends.map((p, i) => ({ i, y: yOf(p) })).sort((a, b) => a.y - b.y)
+  ys.forEach((e, n) => { e.y = Math.max(e.y, n ? ys[n - 1].y + gap : gap / 2) })
+  for (let n = ys.length - 1; n >= 0; n--) ys[n].y = Math.min(ys[n].y, n === ys.length - 1 ? h - gap / 2 : ys[n + 1].y - gap)
+  const label = (i: number) => ys.find(e => e.i === i)!.y, flip = turn(m.history), turned = Math.min(100, ((flip / every) * step) / PLOT * 100), kind = (i: number) => `l-${toneOf(m, i)} ${i === lead ? 'is-lead' : ''}`
+  return (
+    <div className={`chart chart-${size} ${calm || still() || !pace ? '' : 'is-new'}`} style={{ '--h': `${h}px`, '--pace': pace } as CSSProperties}>
+      <div ref={plot} className="plot">
+        {[75, 50, 25].map(g => <i key={g} className="grid" data-g={g} style={{ top: yOf(g / 100) }} />)}
+        <svg viewBox={`0 0 ${PLOT} ${h}`} preserveAspectRatio="none" role="img" aria-label={m.outcomes.map(o => `${o.name[lang]} ${pct(o.p)}%`).join(', ')}>
+          {[0, 1, 2].sort((a, b) => +(a === lead) - +(b === lead)).map(i => {
+            let d = `M0 ${yOf(rows[0][i])}`
+            for (let r = 1; r <= last; r++) d += `H${r * step}V${yOf(r === last ? ends[i] : rows[r][i])}`
+            return <path key={i} d={`${d}H${PLOT}`} className={`line ${kind(i)}`} />
+          })}
+        </svg>
+        {rose >= 0 && <i key={count} className={`spark c-${m.outcomes[rose].letter}`} style={{ top: yOf(ends[rose]) }} />}
+        {!m.history.length && <p className="chart-empty">{t('waiting')}</p>}
+        {flip > 0 && <i className="notch" style={{ left: `${turned}%` }} />}
+      </div>
+      <svg viewBox={`0 0 24 ${h}`} preserveAspectRatio="none" className="leads" aria-hidden="true">{[0, 1, 2].map(i => <path key={i} d={`M0 ${yOf(ends[i])}L24 ${label(i)}`} className={`lead ${kind(i)}`} />)}</svg>
+      <div className="ends">{m.outcomes.map((o, i) => <div key={o.id} className={`end ${i === lead ? 'is-lead' : ''}`} style={{ top: label(i), ...at(i) }}><Let l={toneOf(m, i)} size={0} /><b className="display">{pace ? <Roll p={o.p} /> : <Pct p={o.p} />}</b><span>{o.id === m.winner && '✓ '}{o.name[lang]}</span></div>)}</div>
+      <p className="chart-x"><span>{t('c_lean_from')}</span>{flip > 0 && turned > 24 && turned < 84 && <span style={{ left: `${turned}%` }}>{t('c_flip')}</span>}<span>{t('c_lean_to')}</span></p>
+    </div>
+  )
+}
 
 // ------------------------------------------------------------- heads and belief
 
@@ -68,7 +111,6 @@ export function Kpis({ snap, size }: { snap: Snapshot; size: Size }) {
     <dl ref={box} className="kpis">
       <div style={at(0)}><dt>{t('k_fans')}</dt><dd>{n(k.fans)}</dd></div>
       {size === 'page' && <div style={at(1)}><dt>{t('k_calls')}</dt><dd>{n(k.calls)}</dd></div>}
-      <div style={at(2)}><dt>{t('k_points')}</dt><dd>{n(k.points)}</dd></div>
       <div style={at(3)}><dt>{t('k_each')}</dt><dd>{n(kFactor(k) * 10, x => num2(x / 10, 1))}</dd></div>
       <div style={at(4)}><dt>{t('k_wants')}</dt><dd>{n(k.wants)}</dd></div>
       <div style={at(5)} className="kpi-name"><dt>{t('k_sleeper')}</dt><dd>{calm ? star : <Decrypt key={star} text={star} />}</dd></div>

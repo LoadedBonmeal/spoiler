@@ -15,8 +15,7 @@ import { go, usePath } from './nav.ts'
 import { store } from './net.ts'
 import { Sky } from './sky.tsx'
 
-const Host = lazy(() => import('./host.tsx'))   // phones never download the projector
-const Admin = lazy(() => import('./admin/index.tsx'))
+const Admin = lazy(() => import('./admin/index.tsx'))      // a fan never downloads the panel
 
 function App() {
   const [lang, set] = useState<Lang>(() => {
@@ -32,7 +31,7 @@ function App() {
   return (
     <I18nContext value={i18n}>
       <Sky />
-      {!first ? <Home /> : host ? <Suspense>{screen ? <Host key={arena} arena={arena} /> : <Admin key={arena} arena={arena} />}</Suspense> : <Fan key={arena} arena={arena} />}
+      {!first ? <Home /> : host ? <Suspense><Admin key={arena} arena={arena} big={screen} /></Suspense> : <Fan key={arena} arena={arena} />}
     </I18nContext>
   )
 }

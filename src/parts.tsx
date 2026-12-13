@@ -9,7 +9,7 @@ import type { Shown } from './net.ts'
 import { loudness } from './player.tsx'
 import { COLOR } from './sky.tsx'
 import { pictureOf, type Act } from '../shared/pulse.ts'
-import { drawAct, drawStill, drawCover, drawFilm, drawPoster, isPoster, onArt, type Extra } from './stage.ts'
+import { dot, drawAct, drawStill, drawCover, drawFilm, drawPoster, isPoster, onArt, type Extra } from './stage.ts'
 import './views.css'
 
 export const signed = (n: number) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(Math.round(n))
@@ -96,8 +96,8 @@ export function Piece({ m, o, room, at = 0, of = 0 }: { m: Market; o: Outcome; r
   useLayoutEffect(() => {
     const c = ref.current, g = c?.getContext('2d'), box = c?.parentElement
     if (!c || !g || !box) return
-    const t0 = performance.now(), live = of > 0 && !still(), row = box.closest<HTMLElement>('[data-row]'), key = box.closest('button')
-    let w = 0, h = 0, stop = () => {}, who = -1, from = t0, spent = 0      // who: whose turn it is, since when, and how long this one has moved before
+    const t0 = performance.now(), live = of > 0 && !still(), came = document.documentElement.dataset.dir === 'pic', row = box.closest<HTMLElement>('[data-row]'), key = box.closest('button')
+    let w = 0, h = 0, stop = () => {}, who = -1, from = t0, spent = 0      // came: travel() brings the picture here as it was, so it does not grow again. who: whose turn it is, since when, and how long this one has moved before
     const turn = (now: number) => {
       const next = row?.dataset.hot ? +row.dataset.hot : Math.floor((now - t0) / TURN) % (of || 1)
       if (next === who) return false
@@ -106,14 +106,14 @@ export function Piece({ m, o, room, at = 0, of = 0 }: { m: Market; o: Outcome; r
       return true
     }
     const size = () => {
-      const k = Math.min(3, devicePixelRatio || 1), cell = Math.max(1, Math.round(1.5 * k)) / k
+      const cell = dot(box.clientWidth, box.clientHeight)
       w = poster ? 120 : Math.ceil(box.clientWidth / cell); h = poster ? 180 : Math.ceil(box.clientHeight / cell)
       if (c.width !== w || c.height !== h) { c.width = w; c.height = h }
       c.style.width = poster ? '' : `${w * cell}px`; c.style.height = poster ? '' : `${h * cell}px`      // the canvas may have held a film before
     }
     const paint = (now = performance.now()) => {
       if (!w || !h) return
-      const mine = live && who === at, part = Math.min(1, (now - from) / TURN), grow = live ? (now - t0) / 260 : 1, ms = live ? spent + (mine ? now - from : 0) : 0
+      const mine = live && who === at, part = Math.min(1, (now - from) / TURN), grow = live && !came ? (now - t0) / 260 : 1, ms = live ? spent + (mine ? now - from : 0) : 0
       if (poster) { g.setTransform(2, 0, 0, 2, 0, 0); drawPoster(g, id, COLOR[letter], lang, { grow, kick: mine ? Math.max(0, 0.5 - part) : 0 }) }
       else draw(g, m, o, lang, { w, h, grow, ms: film ? (best(film) + ms) % film.dur : ms, loud: mine ? 0.7 : 0.4, lit: of < 2 || !live ? 1 : mine ? Math.min(1, 0.45 + part * 2) : 0.45, calm: !live })
     }
@@ -173,9 +173,9 @@ export function useSpec(pic: Pic | undefined, chance: number): Spec | undefined 
 /**
  * The slip's own picture behind its text. big: the whole slip with its card; it drifts slowly, and every new call
  * on the option sends a column of light through it. It rests while it is off screen. Small ones are painted once, unless live.
- * bar: only the pattern, along the lower edge of a line of text.
+ * bar: only the pattern, along the lower edge of a line of text. label: five rows below the number stay free for a word.
  */
-export function Picture({ spec, big, live: moves = big, bar, o }: { spec: Spec; big?: boolean; live?: boolean; bar?: boolean; o?: Outcome }) {
+export function Picture({ spec, big, live: moves = big, bar, label, o }: { spec: Spec; big?: boolean; live?: boolean; bar?: boolean; label?: boolean; o?: Outcome }) {
   const ref = useRef<HTMLCanvasElement>(null), waves = useRef<number[]>([]), p = o?.p ?? 0, fans = o?.backers ?? 0, seen = useRef([p, fans]), key = JSON.stringify(spec)
   useEffect(() => {
     const more = Math.max(+(p > seen.current[0]), Math.min(4, fans - seen.current[1]))      // a fan's second call moves only the share
@@ -186,10 +186,11 @@ export function Picture({ spec, big, live: moves = big, bar, o }: { spec: Spec; 
     const c = ref.current!, g = c.getContext('2d')!, s: Spec = JSON.parse(key), t0 = performance.now(), live = moves && !still()
     let rows = 0, clear: Uint8Array | undefined, step = -1, stop = () => {}, on = false
     const draw = (now: number) => {
+      if (!c.clientWidth) return      // on a page that is not in front
       const t = live ? Math.max(1, now - t0) : 0, high = Math.max(bar ? 4 : FIELD, Math.round((c.clientHeight * COLS) / c.clientWidth)), field = big ? FIELD : high
       waves.current = waves.current.filter(w => now < w + RIPPLE * 1.2)
       if (high === rows && step === Math.floor(t / DRIFT) && t > RISE + 100 && !waves.current.length) return
-      if (high !== rows) { rows = high; clear = bar ? new Uint8Array(COLS * high).fill(1, 0, COLS * (high - 4)) : typeMask(s, field); if (c.height !== rows) c.height = rows }
+      if (high !== rows) { rows = high; clear = bar ? new Uint8Array(COLS * high).fill(1, 0, COLS * (high - 4)) : typeMask(s, field); if (label) clear.fill(1, COLS * 20, COLS * 25); if (c.height !== rows) c.height = rows }
       step = Math.floor(t / DRIFT)
       paint(g, rows, s, { clear, field, t, calls: waves.current.map(w => w - t0) })
     }
@@ -198,17 +199,17 @@ export function Picture({ spec, big, live: moves = big, bar, o }: { spec: Spec; 
     void document.fonts.load('20px "Jersey 25"', '0%').then(() => { if (on) { size.observe(c); if (live) look.observe(c) } })
     on = true
     return () => { on = false; stop(); size.disconnect(); look.disconnect() }
-  }, [key, big, moves, bar])
+  }, [key, big, moves, bar, label])
   return <canvas ref={ref} className="slip-pic" width={COLS} aria-hidden="true" />
 }
 
-/** One call: how doubtful the crowd still was, on the fan's own pattern. Receipt, list row and reveal. Without `pic` the field is plain colour. */
-export function Slip(p: { name: string; letter: Letter; chance: number; foot: ReactNode; note?: ReactNode; paper?: boolean; big?: boolean; live?: boolean; delay?: number; pic?: Pic; children?: ReactNode }) {
-  const spec = useSpec(p.pic, p.chance), art = spec && <Picture spec={spec} big={p.big} live={p.live} o={p.pic!.o} />
+/** One call on the fan's own pattern. Ticket, list row and reveal. Without `pic` the field is plain colour. chance: the number the pattern was made for. now: the one to show, if it moves. label: what the number says. */
+export function Slip(p: { name: string; letter: Letter; chance: number; now?: number; label?: string; foot: ReactNode; note?: ReactNode; paper?: boolean; big?: boolean; live?: boolean; delay?: number; pic?: Pic; children?: ReactNode }) {
+  const spec = useSpec(p.pic, p.chance), art = spec && <Picture spec={spec} big={p.big} live={p.live} label={!!p.label} o={p.pic!.o} />
   return (
     <span className={`slip s-${p.letter} ${p.big ? 'slip-big' : ''} ${spec?.state === 'right' ? 'is-right' : spec?.state === 'open' && lone(spec) ? 'is-lone' : ''}`} data-scene={p.paper ? 'spoiled' : 'sealed'} style={{ animationDelay: `${p.delay ?? 0}ms` }}>
       {p.big && art}
-      <span className="slip-pct display">{!p.big && art}<b>{pct(p.chance)}%</b><i>{p.letter}</i></span>
+      <span className="slip-pct display">{!p.big && art}<b>{p.now === undefined ? `${pct(p.chance)}%` : <Pct p={p.now} />}</b>{p.label && <small>{p.label}</small>}<i>{p.letter}</i></span>
       <span className="slip-text">
         <strong className="display">{p.big ? <Decrypt text={p.name} delay={300} /> : p.name}</strong>
         {p.note && <span className="slip-note">{p.note}</span>}
