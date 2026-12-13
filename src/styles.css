@@ -1,0 +1,104 @@
+/* Tokens, base and the shared building blocks (kit.tsx). Rooms are in room.css, the start page in home.css. */
+:root {
+  --ink: #0a0a0b; --bone: #f2efe8; --paper: #efede6;
+  --a: #ff5a1f; --b: #ffe23d; --c: #4fb3ff;
+  --go: #2cf5a5; --brand: var(--bone);      /* brand: the accent of the company whose panel is open */
+  --cell: 8px; --bar: 32px;
+  --display: 'Jersey 25', 'Archivo Variable', sans-serif; --text: 'Archivo Variable', system-ui, sans-serif; --mono: var(--text);
+  --t-hero: clamp(44px, 9.5vw, 112px); --t-h1: clamp(32px, 6vw, 64px); --t-h2: clamp(24px, 3.4vw, 36px);
+  --t-h3: clamp(26px, 2.4vw, 34px); --t-num: clamp(40px, 7vw, 72px); --t-body: 16px; --t-label: 14px;
+  --lh-display: .95; --lh-body: 1.5;
+  --d-tap: 120ms; --d-fast: 160ms; --d-base: 240ms; --d-win: 420ms; --d-zoom: 500ms; --d-count: 400ms; --d-rise: 420ms;
+  --e-out: cubic-bezier(.23, 1, .32, 1); --e-inout: cubic-bezier(.77, 0, .175, 1); --e-dive: cubic-bezier(.7, 0, .84, 0);
+}
+/* A question is open: the answer is sealed. */
+:root, [data-scene=sealed] {
+  --bg: var(--ink); --fg: var(--bone); --cell-1: #101012; --cell-2: #151518; --rule: #34343a; --dust: #a3a19a;
+  --chrome: var(--bone); --chrome-fg: var(--ink); --glass: #17171a; --ok: #2cf5a5; --bad: #ff8a6b; color-scheme: dark;
+}
+/* The truth is out. */
+[data-scene=spoiled] {
+  --bg: var(--paper); --fg: var(--ink); --cell-1: #e6e3db; --cell-2: #dcd9d0; --rule: #0a0a0b; --dust: #5a5852;
+  --chrome: var(--ink); --chrome-fg: var(--bone); --glass: #e4e1d8; --ok: #00754a; --bad: #b3261e; color-scheme: light;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; scrollbar-color: var(--fg) transparent; }
+body { margin: 0; color: var(--fg); font: 400 var(--t-body)/var(--lh-body) var(--text); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+h1, h2, h3, .display { font-family: var(--display); font-weight: 400; line-height: var(--lh-display); text-transform: uppercase; text-wrap: balance; }
+html[lang=ro] :is(h1, h2, h3, .display) { line-height: 1.08; }
+button, input, select { font: inherit; color: inherit; border-radius: 0; }
+button { background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+button:disabled { cursor: default; }
+a { color: inherit; }
+:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
+.label { font-weight: 600; font-size: var(--t-label); }
+.dust { color: var(--dust); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Behind everything: two close greys on a 24 px grid */
+.sky { position: fixed; left: 0; top: 0; z-index: -2; image-rendering: pixelated; pointer-events: none; }
+.overlay { position: fixed; inset: 0; z-index: 90; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
+
+/* Text that arrives under a bar and decrypts. The plain word keeps its place and is what gets read out. */
+.w { position: relative; display: inline-block; white-space: nowrap; }
+.w > i { position: absolute; inset: 0; overflow: hidden; font-style: normal; display: none; }
+.w.run > span { opacity: 0; }
+.w.run > i { display: block; }
+.w.run::after { content: ''; position: absolute; inset: .06em 0; background: currentColor; transform: scaleX(var(--bar-w, 0)); transform-origin: var(--bar-o, left); }
+.w.bug { translate: .05em 0; }
+/* Headline glitch: two colour ghosts cut into slices, only while it is hit */
+[data-text] { position: relative; }
+[data-text]::before, [data-text]::after { content: attr(data-text); position: absolute; inset: 0; z-index: -1; visibility: hidden; pointer-events: none; }
+[data-text]::before { color: var(--a); transform: translateX(-.05em); clip-path: polygon(0 12%, 100% 12%, 100% 30%, 0 30%, 0 58%, 100% 58%, 100% 72%, 0 72%); }
+[data-text]::after { color: var(--c); transform: translateX(.05em); clip-path: polygon(0 34%, 100% 34%, 100% 54%, 0 54%, 0 80%, 100% 80%, 100% 94%, 0 94%); }
+.hit::before, .hit::after { visibility: visible; animation: slip .1s steps(2) infinite alternate; }
+@keyframes slip { to { transform: translateX(0); clip-path: polygon(0 0, 100% 0, 100% 16%, 0 16%, 0 46%, 100% 46%, 100% 60%, 0 60%); } }
+
+/* Surface: a step in tone, a real heading, no lines. Heading first, then the body unrolls. */
+.win { position: relative; display: flex; flex-direction: column; color: var(--fg); min-width: 0; background: var(--glass); }
+.win-bar { display: flex; align-items: baseline; gap: 12px; padding: 20px 20px 0; }
+.win-title { flex: 1; min-width: 0; font-size: var(--t-h3); line-height: 1; }
+.win-tag { flex: none; color: var(--dust); font-size: 14px; }
+.win-x { flex: none; align-self: flex-start; width: 48px; height: 48px; margin: -12px -12px -12px 0; font-size: 26px; line-height: 1; transition: transform var(--d-tap) var(--e-out); }
+.win-x:active { transform: scale(.9); }
+.win-body { flex: 1; padding: 16px 20px 20px; }
+.win-paper { background: var(--paper); color: var(--fg); }
+.win:not(.on) { clip-path: inset(0 0 100% 0); }
+.win.on { animation: unroll var(--d-win) var(--e-inout) var(--at, 0ms) backwards; }
+@keyframes unroll { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+
+/* Button */
+.slab { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 48px; padding: 8px 16px; overflow: hidden; text-align: left; font-weight: 650; font-size: 17px; line-height: 1.2; transition: transform var(--d-tap) var(--e-out); }
+.slab > i { font-style: normal; flex: none; transition: transform var(--d-base) var(--e-out); }
+.slab-go { background: var(--go); color: var(--ink); min-height: 56px; }
+.slab-ink { background: var(--fg); color: var(--bg); }
+.slab-ghost { background: color-mix(in srgb, var(--fg) 12%, transparent); }
+.slab:active:not(:disabled) { transform: scale(.97); }
+.slab:disabled:not([aria-busy=true]) { background: repeating-linear-gradient(45deg, transparent 0 6px, var(--rule) 6px 8px); color: var(--dust); }
+.slab[aria-busy=true] > i { width: 40px; height: 8px; overflow: hidden; color: transparent; background: currentColor; animation: busy .6s steps(3) infinite; }
+.slab-go[aria-busy=true] > i { background: var(--ink); }
+@keyframes busy { from { clip-path: inset(0 66% 0 0); } to { clip-path: inset(0 0 0 66%); } }
+@media (hover: hover) { .slab:hover:not(:disabled) > i { transform: translateX(4px); } }
+
+.tag { display: inline-block; padding: 2px 6px; background: var(--fg); color: var(--bg); font-weight: 650; font-size: 13px; line-height: 1.4; white-space: nowrap; }
+.tag.sim { background: repeating-linear-gradient(45deg, #2b2b2f 0 4px, #45433e 4px 8px); color: var(--bone); }
+.tag.ai { background: var(--go); color: var(--ink); }
+.count { display: inline-block; font-variant-numeric: tabular-nums; }
+.spin { display: block; image-rendering: pixelated; }
+/* The way from the big screen back to the panel */
+.w-out { display: grid; place-items: center; min-width: 48px; min-height: 48px; font: 400 48px/1 var(--display); transition: transform var(--d-tap) var(--e-out); } .w-out:active { transform: scale(.94); }
+/* Bot check, only if it has to ask */
+#human { position: fixed; inset: auto 0 calc(72px + env(safe-area-inset-bottom)); display: grid; justify-content: center; z-index: 80; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .15s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; }
+  .win { clip-path: none !important; animation: fade .15s both !important; }
+}
+@keyframes fade { from { opacity: 0; } }
+@media print { .win { clip-path: none !important; } .sky, .overlay { display: none; } }
+
+/* Pictures made with AI say so, in one corner, on every page that shows them. */
+.made { position: fixed; z-index: 2; left: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); padding: 3px 5px 2px; font: 400 16px/1 var(--display); background: rgb(10 10 11 / .7); color: var(--bone); pointer-events: none; }

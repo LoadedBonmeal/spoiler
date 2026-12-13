@@ -1,0 +1,6 @@
+/* The language switch, see glitch.ts. Torn bands throw two of the option colours sideways, on the dark ground. */
+[data-glitch] * { view-transition-name: none !important; }
+[data-glitch]::view-transition { background: #0a0a0b; }
+[data-glitch]::view-transition-group(root) { animation: none; filter: drop-shadow(5px 0 0 #ff5a1f) drop-shadow(-5px 0 0 #4fb3ff); }
+[data-glitch]::view-transition-image-pair(root) { isolation: auto; }
+[data-glitch]::view-transition-old(root), [data-glitch]::view-transition-new(root) { animation: none; mix-blend-mode: normal; opacity: 1; display: block; }

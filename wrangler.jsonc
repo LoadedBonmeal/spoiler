@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dauspoiler",
+  // Fans use the Pages site in pages/. Only the live feed connects here directly.
+  "workers_dev": true,
+  "preview_urls": false,
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "dist", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "ai": { "binding": "AI" },
+  // The secret half of the bot check is stored in Cloudflare. "wrangler dev" has none, so the check is off there.
+  "vars": { "TURNSTILE_SITEKEY": "0x4AAAAAAGsKVi4zcWPtgJwm", "TURNSTILE_HOSTNAMES": "dauspoiler.pages.dev" },
+  "observability": { "enabled": true }
+}

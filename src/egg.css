@@ -1,0 +1,28 @@
+/* One cell of the sprite is --c pixels, always a whole number, so every cell stays a clean square. */
+.egg { --c: 3px; position: absolute; left: 12px; right: 12px; bottom: 100%; height: calc(47 * var(--c)); display: flex; align-items: flex-end; clip-path: inset(-200px -20px 0); pointer-events: none; }
+.egg-kid {
+  flex: none; width: calc(48 * var(--c)); height: 100%; image-rendering: pixelated;
+  background: 0 0 / calc(144 * var(--c)) 100% no-repeat; animation: egg-peek 1.1s steps(9) both;
+}
+.egg-kid.talk { background-position-x: calc(-48 * var(--c)); }
+.egg-kid.blink { background-position-x: calc(-96 * var(--c)); }
+.egg-kid.bob { animation: egg-peek 1.1s steps(9) both, egg-bob .28s steps(1) infinite; }
+.egg-kid.duck, .egg-kid.duck.bob { animation: egg-duck .28s steps(4) both; }
+.egg.is-out .egg-kid, .egg.is-out .egg-say { animation: egg-out .24s steps(6) both; }
+.egg-say {
+  position: relative; margin: 0 0 calc(10 * var(--c)) calc(5 * var(--c)); padding: 10px 14px; min-width: 0; background: var(--bone); color: var(--ink);
+  font: 400 22px/1.05 'Jersey 25', sans-serif; animation: egg-pop .12s steps(3) .85s both;
+}
+/* The tail carries the company's colour. */
+.egg-say::before { content: ''; position: absolute; right: 100%; bottom: 10px; width: 6px; height: 12px; background: var(--brand); box-shadow: -6px 6px 0 -3px var(--brand); }
+.egg-say i { display: inline-block; width: 9px; height: 9px; margin: 0 -14px 0 5px; background: currentColor; animation: egg-blink .7s steps(1) infinite; } .egg-say .egg-rest { opacity: 0; }
+/* Up to the eyes, a look around, then all the way. */
+@keyframes egg-peek { 0% { transform: translateY(100%); } 30%, 60% { transform: translateY(56%); } 100% { transform: none; } }
+@keyframes egg-duck { 40% { transform: translateY(12px); } }
+@keyframes egg-out { to { transform: translateY(100%); } }
+@keyframes egg-bob { 50% { translate: 0 3px; } }
+@keyframes egg-pop { from { opacity: 0; transform: translateY(8px); } }
+@keyframes egg-blink { 50% { opacity: 0; } }
+@media (max-height: 700px) { .egg { --c: 2px; } .egg-say { font-size: 18px; padding: 6px 10px; margin-bottom: 14px; } }
+@media (min-width: 1800px) and (min-height: 1000px) { .egg { --c: 4px; } .egg-say { font-size: 30px; padding: 14px 18px; } }
+@media (prefers-reduced-motion: reduce) { .egg *, .egg-kid.bob { animation: none !important; } }

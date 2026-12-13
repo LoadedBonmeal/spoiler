@@ -1,0 +1,47 @@
+/* Motion for every part of the app. A class says how, `data-in` says now: without it the element simply stands there, finished.
+   Set data-in by hand or with useIn() from motion.ts, which waits until the element is on screen. --after: ms to wait first. */
+
+/* On a list: its children rise one after the other, the seventh and later together with the sixth. */
+.m-rise[data-in] > * { animation: m-rise var(--d-base) var(--e-out) calc(var(--after, 0ms) + var(--i, 5) * 40ms) backwards; }
+.m-rise > :nth-child(1) { --i: 0; } .m-rise > :nth-child(2) { --i: 1; } .m-rise > :nth-child(3) { --i: 2; } .m-rise > :nth-child(4) { --i: 3; } .m-rise > :nth-child(5) { --i: 4; }
+@keyframes m-rise { from { opacity: 0; transform: translateY(12px); } }
+/* On a row of cells: they fill from the left, 12 ms each. --n: how many stand in the row. */
+.m-cells[data-in] { animation: m-cells min(var(--n, 20) * 12ms, 400ms) steps(var(--n, 20)) var(--after, 0ms) backwards; }
+@keyframes m-cells { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+/* On one column of a ribbon or a skyline: it rises from its foot. --i: its place from the left. */
+.m-cols[data-in] > * { animation: m-cols 200ms steps(var(--n, 10)) calc(var(--after, 0ms) + var(--i, 0) * 16ms) backwards; }
+@keyframes m-cols { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0); } }
+/* A number that comes after its cells: give it the same --after plus 240ms. The counting itself is <Num> or useRoll(). */
+.m-roll[data-in] { animation: m-roll 300ms var(--e-out) var(--after, 0ms) backwards; }
+@keyframes m-roll { from { opacity: 0; clip-path: inset(0 0 100% 0); transform: translateY(50%); } to { clip-path: inset(0); } }
+/* A verdict or a mark of honour. It stays turned by 3 degrees. */
+.m-stamp { rotate: -3deg; }
+.m-stamp[data-in] { animation: m-stamp var(--d-base) var(--e-out) var(--after, 0ms) backwards; }
+@keyframes m-stamp { from { opacity: 0; rotate: -8deg; transform: scale(1.25); } 40% { opacity: 1; } }
+/* What the stamp hits moves by two pixels, when it lands. */
+.m-nudge[data-in] { animation: m-nudge 160ms steps(3) calc(var(--after, 0ms) + 130ms); }
+@keyframes m-nudge { 50% { transform: translate(2px, 2px); } }
+/* The cap on the strongest second, a notch, a pin. */
+.m-drop[data-in] { animation: m-drop 200ms var(--e-out) var(--after, 0ms) backwards; }
+@keyframes m-drop { from { opacity: 0; transform: translateY(-12px); } }
+/* Paper out of a printer: line by line, top first. --n: lines. */
+.m-print[data-in] { animation: m-print var(--d-rise) steps(var(--n, 14)) var(--after, 0ms) backwards; }
+@keyframes m-print { from { clip-path: inset(0 0 100% 0); transform: translateY(-8px); } to { clip-path: inset(0); } }
+/* One cell for one vote that has just come in. */
+.m-flash[data-in] { animation: m-flash 160ms steps(1); }
+@keyframes m-flash { 0% { background: var(--bone); fill: var(--bone); } }
+/* Three cells that take turns while something is being prepared. */
+.m-wait { display: inline-flex; gap: 4px; } .m-wait > i { width: 8px; height: 8px; background: currentColor; animation: m-wait .9s steps(1) infinite; }
+.m-wait > :nth-child(2) { animation-delay: .15s; } .m-wait > :nth-child(3) { animation-delay: .3s; }
+@keyframes m-wait { 0% { opacity: 1; } 34% { opacity: .25; } }
+
+/* What carries a view-transition-name starting with pic travels; the page around it only changes over. */
+::view-transition-group(pic) { animation-duration: var(--d-base); animation-timing-function: var(--e-out); z-index: 1; }
+::view-transition-old(pic), ::view-transition-new(pic) { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; animation-duration: var(--d-fast); }
+/* What was earned, on its way to the number in the bar. */
+.m-fly { position: fixed; z-index: 95; left: 0; top: 0; display: flex; align-items: center; gap: 6px; font: 400 28px/1 var(--display); color: var(--go); pointer-events: none; white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-in]:is(.m-cells, .m-roll, .m-stamp, .m-drop, .m-print), .m-rise[data-in] > *, .m-cols[data-in] > * { animation-name: fade; animation-timing-function: linear; }
+  .m-nudge[data-in], .m-flash[data-in], .m-wait > i { animation: none; }
+}

@@ -1,0 +1,35 @@
+{
+  "name": "spoiler",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node --test shared/*.test.ts",
+    "dev": "vite build && (vite build --watch --emptyOutDir false & X_LOCAL_EXPLORER=false wrangler dev --ip 0.0.0.0 --port 5173)",
+    "dev:offline": "vite build && X_LOCAL_EXPLORER=false wrangler dev --local --ip 0.0.0.0 --port 5173",
+    "build": "vite build",
+    "check": "tsc -p tsconfig.json && tsc -p tsconfig.worker.json",
+    "test:live": "node --test scripts/live.test.ts",
+    "deploy": "npm run check && vite build && wrangler deploy && wrangler pages deploy --cwd pages --branch main --commit-dirty=true",
+    "licenses": "node scripts/licenses.ts"
+  },
+  "license": "UNLICENSED",
+  "type": "module",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource/jersey-25": "^5.3.1",
+    "qrcode.react": "^4.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261210.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "wrangler": "^4.173.1"
+  },
+  "private": "true"
+}
